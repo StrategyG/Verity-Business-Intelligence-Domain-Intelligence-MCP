@@ -27,10 +27,10 @@ class TestLivePostgresFinanceRLS(unittest.TestCase):
         # Seed two isolated tenants & uploads as admin
         with psycopg.connect(self._psycopg_dsn(ADMIN_DATABASE_URL), autocommit=True) as admin_conn:
             with admin_conn.cursor() as cur:
-                cur.execute("INSERT INTO tenants (id, name) VALUES (%s, %s), (%s, %s)", (tenant_a, "Fin Tenant A", tenant_b, "Fin Tenant B"))
+                cur.execute("INSERT INTO tenants (id, business_name) VALUES (%s, %s), (%s, %s)", (tenant_a, "Fin Tenant A", tenant_b, "Fin Tenant B"))
                 cur.execute(
-                    "INSERT INTO uploads (id, tenant_id, marketplace, report_type, idempotency_hash, status) "
-                    "VALUES (%s, %s, 'shopee_id', 'orders', %s, 'PARSED'), (%s, %s, 'shopee_id', 'orders', %s, 'PARSED')",
+                    "INSERT INTO uploads (id, tenant_id, marketplace, report_type, idempotency_hash, file_name) "
+                    "VALUES (%s, %s, 'shopee_id', 'bank_mutation', %s, 'mutasi_a.xlsx'), (%s, %s, 'shopee_id', 'bank_mutation', %s, 'mutasi_b.xlsx')",
                     (upload_a, tenant_a, uuid.uuid4().hex + uuid.uuid4().hex, upload_b, tenant_b, uuid.uuid4().hex + uuid.uuid4().hex),
                 )
 
