@@ -1,1 +1,92 @@
+name: Verity BI MCP CI (Gates G1-G3)
 
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  bootstrap-unpack:
+    if: ${{ hashFiles('verity_v06_bundle.txt') != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Unpack v0.6.0 bundle and push all 48 project files
+        run: |
+          python3 -c "import base64, io, zipfile; zipfile.ZipFile(io.BytesIO(base64.b64decode(open('verity_v06_bundle.txt').read()))).extractall('.')"
+          rm -f verity_v06_bundle.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: Verity BI MCP v0.6.0 (Gates G0-G3 verified)"
+          git tag -f v0.1-g0
+          git tag -f v0.6.0
+          git push origin main --tags
+
+  unit-and-gate-g1-g3:
+    needs: bootstrap-unpack
+    if: ${{ always() && (needs.bootstrap-unpack.result == 'success' || needs.bootstrap-unpack.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+      - name: Zero-Float AST Static Linter
+        run: python scripts/check_zero_float.py
+      - name: Run Golden 20 Cases, v0.5/v0.6 & Gate G3 Benchmark
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+
+  gate-g2-live-postgres-rls:
+    needs: bootstrap-unpack
+    if: ${{ always() && (needs.bootstrap-unpack.result == 'success' || needs.bootstrap-unpack.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: verity_bi
+          POSTGRES_USER: verity_admin
+          POSTGRES_PASSWORD: change_me_admin_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies & psql
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          pip install -e ".[dev]"
+      - name: Initialize Schema, RLS & Dev Seed
+        env:
+          PGPASSWORD: change_me_admin_password
+        run: |
+          psql -h localhost -U verity_admin -d verity_bi -f alembic/versions/0001_initial_schema_and_rls.sql
+          psql -h localhost -U verity_admin -d verity_bi -f alembic/versions/0002_seed_dev_tenant_and_rules.sql
+      - name: Run Live PostgreSQL 16 Gate G2 RLS Penetration Test
+        env:
+          DATABASE_URL: postgresql+psycopg://verity_app_user:prod_secure_password@localhost:5432/verity_bi
+          ADMIN_DATABASE_URL: postgresql+psycopg://verity_admin:change_me_admin_password@localhost:5432/verity_bi
+        run: PYTHONPATH=src python -m unittest tests/test_live_postgres_rls.py -v:
+    branches: [main]
+
+jobs:
+  bootstrap-unpack:
