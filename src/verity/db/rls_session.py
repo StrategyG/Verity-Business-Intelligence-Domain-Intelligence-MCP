@@ -13,5 +13,5 @@ async def tenant_context(session, tenant_id: str):
     from sqlalchemy import text
 
     async with session.begin():
-        await session.execute(text("SET LOCAL app.current_tenant_id = :tid"), {"tid": tenant_id})
+        await session.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": tenant_id})
         yield session
