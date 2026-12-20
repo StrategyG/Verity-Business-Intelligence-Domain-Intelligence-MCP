@@ -28,18 +28,19 @@ class TestLivePostgres16GateG2(unittest.TestCase):
                 rule_cnt = app_conn.execute("SELECT COUNT(*) FROM fee_rules WHERE marketplace = 'shopee_id'").fetchone()[0]
                 self.assertGreaterEqual(rule_cnt, 4)
 
-            # 2. Verify append-only audit_logs (DELETE blocked)
+            # 2. Verify append-only audit_logs (DELETE blocked via SAVEPOINT so INSERT stays committed)
             with app_conn.transaction():
-                app_conn.execute("SET LOCAL app.current_tenant_id = %s", (t_a,))
+                app_conn.execute("SELECT set_config('app.current_tenant_id', %s, true)", (t_a,))
                 app_conn.execute(
                     "INSERT INTO audit_logs (tenant_id, actor_id, action, payload_digest) VALUES (%s, 'tester', 'LOGIN', 'abc123')",
                     (t_a,),
                 )
                 with self.assertRaises(Exception):
-                    app_conn.execute("DELETE FROM audit_logs WHERE tenant_id = %s", (t_a,))
+                    with app_conn.transaction():
+                        app_conn.execute("DELETE FROM audit_logs WHERE tenant_id = %s", (t_a,))
 
-            # 3. Verify cross-tenant RLS isolation (Tenant B reads 0 rows of Tenant A)
+            # 3. Verify cross-tenant RLS isolation (Tenant B reads 0 rows of Tenant A's committed row)
             with app_conn.transaction():
-                app_conn.execute("SET LOCAL app.current_tenant_id = %s", (t_b,))
+                app_conn.execute("SELECT set_config('app.current_tenant_id', %s, true)", (t_b,))
                 rows = app_conn.execute("SELECT id FROM audit_logs WHERE tenant_id = %s", (t_a,)).fetchall()
                 self.assertEqual(len(rows), 0)
