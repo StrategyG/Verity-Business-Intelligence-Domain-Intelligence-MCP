@@ -85,8 +85,4 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://verity_app_user:prod_secure_password@localhost:5432/verity_bi
           ADMIN_DATABASE_URL: postgresql+psycopg://verity_admin:change_me_admin_password@localhost:5432/verity_bi
-        run: PYTHONPATH=src python -m unittest tests/test_live_postgres_rls.py -v:
-    branches: [main]
-
-jobs:
-  bootstrap-unpack:
+        run: PYTHONPATH=src python -m unittest tests/test_live_postgres_rls.py -v
