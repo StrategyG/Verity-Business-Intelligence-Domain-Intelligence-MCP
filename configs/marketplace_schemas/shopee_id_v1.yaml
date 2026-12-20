@@ -1,0 +1,70 @@
+version: "shopee_id_v1"
+marketplace: "shopee_id"
+pii_drop_columns:
+  - "Nama Penerima"
+  - "No. Telepon"
+  - "Alamat Pengiriman"
+  - "Username (Pembeli)"
+  - "buyer_name"
+  - "buyer_phone"
+  - "shipping_address"
+  - "recipient_name"
+mappings:
+  orders:
+    required:
+      - order_sn
+      - order_status
+      - created_at
+      - sku_code
+      - quantity
+      - product_price_gross
+    aliases:
+      order_sn: ["No. Pesanan", "Order ID", "order_sn"]
+      order_status: ["Status Pesanan", "Order Status", "order_status", "status"]
+      created_at: ["Waktu Pesanan Dibuat", "Order Creation Date", "created_at"]
+      sku_code: ["Nomor Referensi SKU", "SKU Reference No.", "sku_code", "Parent SKU"]
+      variation_name: ["Nama Variasi", "Variation Name", "variation_name"]
+      quantity: ["Jumlah", "Quantity", "quantity", "qty"]
+      returned_qty: ["Jumlah Produk di Kembalikan", "Returned Quantity", "returned_qty"]
+      return_restockable: ["Layak Jual Kembali", "return_restockable"]
+      product_price_gross: ["Harga Awal", "Total Harga Produk", "product_price_gross", "Original Price"]
+      deal_price: ["Harga Setelah Diskon", "Deal Price", "deal_price"]
+      seller_voucher: ["Voucher Ditanggung Penjual", "Seller Voucher", "seller_voucher"]
+      buyer_paid_shipping: ["Ongkir Dibayar Pembeli", "Buyer Paid Shipping Fee", "buyer_paid_shipping"]
+      estimated_shipping_by_sku_weight: ["Perkiraan Ongkos Kirim", "estimated_shipping_by_sku_weight"]
+      seller_tier: ["Tier Penjual", "seller_tier"]
+      tracking_number: ["No. Resi", "Tracking Number", "tracking_number"]
+  settlements:
+    required:
+      - order_sn
+      - payout_date
+      - settlement_batch_id
+      - escrow_amount
+    aliases:
+      order_sn: ["No. Pesanan", "Order ID", "order_sn"]
+      adjustment_seq: ["Urutan Penyesuaian", "adjustment_seq"]
+      payout_date: ["Tanggal Dana Dilepaskan", "Payout Date", "payout_date", "settlement_date"]
+      settlement_batch_id: ["ID Pembayaran", "Payout ID", "settlement_batch_id", "settlement_id"]
+      escrow_amount: ["Total Penghasilan", "Total Released Amount", "escrow_amount"]
+      admin_fee_actual: ["Biaya Administrasi", "Admin Fee", "admin_fee_actual"]
+      service_fee_actual: ["Biaya Layanan", "Service Fee", "service_fee_actual"]
+      order_processing_fee_actual: ["Biaya Transaksi", "Biaya Proses Pesanan", "Order Processing Fee", "order_processing_fee_actual"]
+      shipping_fee_charged_to_seller: ["Ongkos Kirim Diteruskan ke Penjual", "Actual Shipping Fee", "shipping_fee_charged_to_seller"]
+      shopee_shipping_rebate: ["Subsidi Ongkir Shopee", "shopee_shipping_rebate"]
+      seller_shipping_adjustment: ["Penyesuaian Ongkos Kirim Penjual", "seller_shipping_adjustment"]
+      return_shipping_fee_charged: ["Ongkos Kirim Pengembalian Barang", "Return Shipping Fee", "return_shipping_fee_charged"]
+      refund_adjustment_amount: ["Jumlah Pengembalian Dana", "Refund Amount to Buyer", "refund_adjustment_amount"]
+      vat_on_fees_actual: ["PPN Biaya Layanan", "vat_on_fees_actual"]
+  sku_cogs:
+    required:
+      - sku_code
+      - hpp_unit
+      - effective_from
+      - category_code
+    aliases:
+      sku_code: ["sku_code", "Kode SKU", "SKU"]
+      hpp_unit: ["hpp_unit", "HPP Satuan", "Modal"]
+      packaging_cost_unit: ["packaging_cost_unit", "Biaya Kemas", "Packaging"]
+      effective_from: ["effective_from", "Berlaku Dari"]
+      effective_to: ["effective_to", "Berlaku Sampai"]
+      category_code: ["category_code", "Kategori"]

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Verity Business Intelligence — Marketplace Profit & Leakage Auditor v0.5</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+  <div class="max-w-5xl mx-auto px-6 py-10">
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between border-b border-slate-800 pb-6 mb-8">
+      <div>
+        <span class="inline-block text-xs font-semibold uppercase tracking-widest text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-3 py-1 rounded-full mb-2">
+          Verity BI v0.5 · Full Persistence & Smart Multi-Sheet XLSX
+        </span>
+        <h1 class="text-2xl md:text-3xl font-bold text-white">Marketplace Profit & Leakage Auditor</h1>
+        <p class="text-slate-400 text-sm mt-1">Shopee ID (.xlsx multi-sheet & .csv) · X-API-Key Auth · PostgreSQL 16 RLS · UU PDP No. 27/2022</p>
+      </div>
+      <div class="mt-4 md:mt-0 text-xs text-slate-400 bg-slate-900 border border-slate-800 rounded-lg px-4 py-2">
+        Zero Raw File Storage · EvidenceGuardV2 Active
+      </div>
+    </header>
+
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 mb-8">
+      <h2 class="text-lg font-semibold text-white mb-4">1. Autentikasi & Unggah 3 Laporan Shopee ID (.xlsx / .csv)</h2>
+      <form id="auditForm" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">API Key Toko (Header X-API-Key)</label>
+          <input type="password" id="apiKeyInput" placeholder="Masukkan X-API-Key toko Anda" required
+            class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Akhir Periode Audit (YYYY-MM-DD)</label>
+          <input type="date" name="audit_period_end" value="2026-01-31" required
+            class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Biaya Iklan Toko Periode (Rp)</label>
+          <input type="text" name="store_ad_spend_idr" value="0"
+            class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">File A — Laporan Pesanan (.xlsx / .csv)</label>
+          <input type="file" name="orders_file" accept=".csv,.xlsx" required
+            class="w-full text-sm text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-emerald-400" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">File B — Laporan Penghasilan (.xlsx / .csv)</label>
+          <input type="file" name="settlements_file" accept=".csv,.xlsx" required
+            class="w-full text-sm text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-emerald-400" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">File C — Master HPP SKU (.xlsx / .csv)</label>
+          <input type="file" name="sku_cogs_file" accept=".csv,.xlsx" required
+            class="w-full text-sm text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-emerald-400" />
+        </div>
+        <div class="md:col-span-2 pt-2">
+          <button type="submit"
+            class="w-full md:w-auto bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold px-6 py-2.5 rounded-lg transition">
+            Jalankan Audit Profit & Kebocoran
+          </button>
+        </div>
+      </form>
+      <div id="errorBox" class="hidden mt-4 p-4 rounded-lg bg-red-950/70 border border-red-700 text-red-200 text-sm"></div>
+    </section>
+
+    <section id="resultSection" class="hidden space-y-6">
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4" id="kpiGrid"></div>
+      <div class="bg-slate-900 border border-emerald-800/60 rounded-2xl p-5">
+        <div class="text-xs font-semibold uppercase tracking-wider text-emerald-400 mb-2">
+          Ringkasan Terverifikasi (EvidenceGuardV2 — Zero Hallucination)
+        </div>
+        <p id="verifiedNarrative" class="text-slate-200 text-sm leading-relaxed"></p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <h3 class="text-lg font-semibold text-white">Daftar Temuan Kebocoran Dapat Diklaim</h3>
+          <button id="downloadCsvBtn" type="button"
+            class="inline-flex items-center justify-center bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-sm px-4 py-2 rounded-lg transition">
+            Unduh Draf Klaim Sengketa (.CSV)
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400 text-xs uppercase">
+                <th class="py-2 pr-4">Order SN</th>
+                <th class="py-2 pr-4">Kategori</th>
+                <th class="py-2 pr-4">Ekspektasi (Rp)</th>
+                <th class="py-2 pr-4">Aktual (Rp)</th>
+                <th class="py-2 pr-4">Selisih Klaim (Rp)</th>
+                <th class="py-2">Jejak Perhitungan</th>
+              </tr>
+            </thead>
+            <tbody id="findingsBody" class="divide-y divide-slate-800/80"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+    const fmtRp = (v) => "Rp" + Number(v).toLocaleString("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    let lastAuditRunId = null;
+
+    document.getElementById("auditForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("errorBox");
+      errBox.classList.add("hidden");
+      const apiKey = document.getElementById("apiKeyInput").value.trim();
+      const fd = new FormData(e.target);
+      try {
+        const res = await fetch("/api/v1/audit/run", {
+          method: "POST",
+          headers: { "X-API-Key": apiKey },
+          body: fd
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errBox.textContent = JSON.stringify(data.detail || data);
+          errBox.classList.remove("hidden");
+          return;
+        }
+        lastAuditRunId = data.audit_run_id;
+        const pnl = data.pnl.summary_pnl;
+        document.getElementById("kpiGrid").innerHTML = `
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-4"><div class="text-xs text-slate-400">Omzet Terrekonsiliasi</div><div class="text-xl font-bold text-white mt-1">${fmtRp(pnl.omzet_idr)}</div></div>
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-4"><div class="text-xs text-slate-400">Laba Bersih (${pnl.net_margin_pct}%)</div><div class="text-xl font-bold text-emerald-400 mt-1">${fmtRp(pnl.net_profit_idr)}</div></div>
+          <div class="bg-slate-900 border border-amber-700/60 rounded-xl p-4"><div class="text-xs text-amber-300">Kebocoran Dapat Diklaim</div><div class="text-xl font-bold text-amber-400 mt-1">${fmtRp(pnl.recoverable_leakage_idr)}</div></div>
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-4"><div class="text-xs text-slate-400">Proyeksi Laba Pasca-Klaim</div><div class="text-xl font-bold text-cyan-400 mt-1">${fmtRp(pnl.projected_net_after_claim_idr)}</div></div>
+        `;
+        document.getElementById("verifiedNarrative").textContent = data.report.verified_narrative;
+        const tbody = document.getElementById("findingsBody");
+        tbody.innerHTML = data.reconcile.findings.length
+          ? data.reconcile.findings.map(f => `
+              <tr>
+                <td class="py-2.5 pr-4 font-mono text-xs text-white">${f.order_sn}</td>
+                <td class="py-2.5 pr-4"><span class="text-xs px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800">${f.category}</span></td>
+                <td class="py-2.5 pr-4">${fmtRp(f.expected_idr)}</td>
+                <td class="py-2.5 pr-4">${fmtRp(f.actual_idr)}</td>
+                <td class="py-2.5 pr-4 font-semibold text-amber-400">${fmtRp(f.variance_idr)}</td>
+                <td class="py-2.5 text-xs text-slate-400">${f.calculation_trace}</td>
+              </tr>`).join("")
+          : `<tr><td colspan="6" class="py-4 text-center text-slate-400">Tidak ditemukan kebocoran melebihi ambang toleransi.</td></tr>`;
+        document.getElementById("resultSection").classList.remove("hidden");
+      } catch (err) {
+        errBox.textContent = "Gagal terhubung ke server: " + err.message;
+        errBox.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("downloadCsvBtn").addEventListener("click", async () => {
+      if (!lastAuditRunId) return;
+      const apiKey = document.getElementById("apiKeyInput").value.trim();
+      const res = await fetch(`/api/v1/audit/${lastAuditRunId}/dispute-csv`, {
+        headers: { "X-API-Key": apiKey }
+      });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `verity_dispute_claim_${lastAuditRunId.slice(0, 8)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+marketplace: "shopee_id"
+rules:
+  - version: "shopee_id_v2026_01a"
+    seller_tier: "star"
+    category_code: "CAT_A"
+    admin_rate_pct: "0.0600"
+    admin_fee_cap_idr: null
+    service_rate_pct: "0.0400"
+    service_fee_cap_idr: "10000.00"
+    processing_fee_idr: "1250.00"
+    vat_rate_pct: "0.0000"
+    is_vat_inclusive: true
+    effective_from: "2026-01-01"
+    effective_to: "2026-01-15"
+    source_url: "https://seller.shopee.co.id/edu/article/biaya-administrasi"
+    verified_by: "verity_ops"
+
+  - version: "shopee_id_v2026_01b"
+    seller_tier: "star"
+    category_code: "CAT_A"
+    admin_rate_pct: "0.0700"
+    admin_fee_cap_idr: null
+    service_rate_pct: "0.0400"
+    service_fee_cap_idr: "10000.00"
+    processing_fee_idr: "1250.00"
+    vat_rate_pct: "0.0000"
+    is_vat_inclusive: true
+    effective_from: "2026-01-16"
+    effective_to: "2026-12-31"
+    source_url: "https://seller.shopee.co.id/edu/article/biaya-administrasi"
+    verified_by: "verity_ops"
+
+  - version: "shopee_id_v2026_catb"
+    seller_tier: "star"
+    category_code: "CAT_B"
+    admin_rate_pct: "0.0400"
+    admin_fee_cap_idr: null
+    service_rate_pct: "0.0400"
+    service_fee_cap_idr: "10000.00"
+    processing_fee_idr: "1250.00"
+    vat_rate_pct: "0.0000"
+    is_vat_inclusive: true
+    effective_from: "2026-01-01"
+    effective_to: "2026-12-31"
+    source_url: "https://seller.shopee.co.id/edu/article/biaya-administrasi-kat-b"
+    verified_by: "verity_ops"
+
+  - version: "shopee_id_v2026_mall"
+    seller_tier: "mall"
+    category_code: "CAT_A"
+    admin_rate_pct: "0.0650"
+    admin_fee_cap_idr: null
+    service_rate_pct: "0.0400"
+    service_fee_cap_idr: "20000.00"
+    processing_fee_idr: "1250.00"
+    vat_rate_pct: "0.0000"
+    is_vat_inclusive: true
+    effective_from: "2026-01-01"
+    effective_to: "2026-12-31"
+    source_url: "https://seller.shopee.co.id/edu/article/biaya-mall"
+    verified_by: "verity_ops"
