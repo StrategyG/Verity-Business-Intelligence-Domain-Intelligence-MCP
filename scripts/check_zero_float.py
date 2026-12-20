@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Static AST linter enforcing Zero-Float Arithmetic across Verity BI MCP #1 and MCP #2.
-
-Exits with code 0 if clean, or code 1 with line-by-line violations if any float literal,
-float() cast, or float type annotation is found in deterministic financial modules.
-Allows defensive `isinstance(x, float)` runtime rejection guards.
-"""
+"""Static AST linter enforcing Zero-Float Arithmetic across Verity BI MCP #1, #2, #3 & Executive Gateway."""
 import ast
 import sys
 from pathlib import Path
@@ -57,6 +52,10 @@ def main() -> int:
         root / "src" / "verity" / "domain",
         root / "src" / "verity_finance" / "domain",
         root / "src" / "verity_finance" / "core",
+        root / "src" / "verity_inventory" / "domain",
+        root / "src" / "verity_inventory" / "core",
+        root / "src" / "verity_gateway" / "domain",
+        root / "src" / "verity_gateway" / "core",
     ]
     existing = [t for t in targets if t.exists()]
     if not existing:
@@ -75,7 +74,9 @@ def main() -> int:
             print(f"  - {v}", file=sys.stderr)
         return 1
 
-    print(f"ZERO-FLOAT AST LINTER PASSED: {py_count} domain/core files across MCP #1 & MCP #2 verified with 0 float violations.")
+    print(
+        f"ZERO-FLOAT AST LINTER PASSED: {py_count} domain/core files across MCP #1, #2, #3 & Gateway v0.2 verified with 0 float violations."
+    )
     return 0
 
 

@@ -1,8 +1,4 @@
-"""Live PostgreSQL 16 Gate G2 RLS & Append-Only penetration test for Verity Finance MCP (MCP #2).
-
-Skips automatically when DATABASE_URL is not configured.
-Uses SELECT set_config('app.current_tenant_id', ..., true) compatible with PostgreSQL 16.
-"""
+"""Live PostgreSQL 16 Gate G2 RLS & Append-Only penetration test for Verity Finance MCP (MCP #2)."""
 import os
 import unittest
 import uuid
@@ -24,20 +20,20 @@ class TestLivePostgresFinanceRLS(unittest.TestCase):
         upload_a = str(uuid.uuid4())
         upload_b = str(uuid.uuid4())
 
-        # Seed two isolated tenants & uploads as admin
         with psycopg.connect(self._psycopg_dsn(ADMIN_DATABASE_URL), autocommit=True) as admin_conn:
             with admin_conn.cursor() as cur:
-                cur.execute("INSERT INTO tenants (id, business_name) VALUES (%s, %s), (%s, %s)", (tenant_a, "Fin Tenant A", tenant_b, "Fin Tenant B"))
                 cur.execute(
-                    "INSERT INTO uploads (id, tenant_id, marketplace, report_type, idempotency_hash, file_name) "
-                    "VALUES (%s, %s, 'shopee_id', 'bank_mutation', %s, 'mutasi_a.xlsx'), (%s, %s, 'shopee_id', 'bank_mutation', %s, 'mutasi_b.xlsx')",
+                    "INSERT INTO tenants (id, business_name) VALUES (%s, %s), (%s, %s)",
+                    (tenant_a, "Fin Tenant A", tenant_b, "Fin Tenant B"),
+                )
+                cur.execute(
+                    "INSERT INTO uploads (id, tenant_id, marketplace, report_type, file_name, idempotency_hash) "
+                    "VALUES (%s, %s, 'shopee_id', 'orders', 'fin_a.csv', %s), (%s, %s, 'shopee_id', 'orders', 'fin_b.csv', %s)",
                     (upload_a, tenant_a, uuid.uuid4().hex + uuid.uuid4().hex, upload_b, tenant_b, uuid.uuid4().hex + uuid.uuid4().hex),
                 )
 
-        # Exercise non-superuser verity_app_user under NOBYPASSRLS
         with psycopg.connect(self._psycopg_dsn(DATABASE_URL)) as app_conn:
             with app_conn.cursor() as cur:
-                # 1. Tenant A inserts bank_mutation, finance_audit_run, finance_finding, api_usage_meter, whitelabel_config
                 cur.execute("SELECT set_config('app.current_tenant_id', %s, true)", (tenant_a,))
                 cur.execute(
                     "INSERT INTO bank_mutations (tenant_id, upload_id, bank_code, account_last4, tx_date, direction, amount, description_masked, normalized_ref_hash, line_seq) "
@@ -66,7 +62,6 @@ class TestLivePostgresFinanceRLS(unittest.TestCase):
                     (tenant_a,),
                 )
 
-                # Verify append-only enforcement on finance_findings (UPDATE & DELETE must fail!)
                 cur.execute("SAVEPOINT sp_append_only_upd")
                 with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                     cur.execute("UPDATE finance_findings SET description = 'tampered' WHERE finding_id = %s", (finding_a,))
@@ -79,14 +74,12 @@ class TestLivePostgresFinanceRLS(unittest.TestCase):
 
             app_conn.commit()
 
-            # 2. Tenant B sees ZERO rows from Tenant A across all Finance & Engine #5 tables
             with app_conn.cursor() as cur:
                 cur.execute("SELECT set_config('app.current_tenant_id', %s, true)", (tenant_b,))
                 for tbl in ("bank_mutations", "finance_audit_runs", "finance_findings", "api_usage_meters", "whitelabel_configs"):
                     cur.execute(f"SELECT COUNT(*) FROM {tbl}")
                     self.assertEqual(cur.fetchone()[0], 0, f"RLS leak detected in {tbl}!")
 
-                # 3. Cross-tenant INSERT by Tenant B forging Tenant A ID must be blocked by WITH CHECK
                 cur.execute("SAVEPOINT sp_cross_insert")
                 with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                     cur.execute(
