@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kalkulator Harga Kesalahan & ROI — Verity Business Intelligence</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+  <div class="max-w-4xl mx-auto px-6 py-10">
+    <header class="border-b border-slate-800 pb-6 mb-8">
+      <span class="inline-block text-xs font-semibold uppercase tracking-widest text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-3 py-1 rounded-full mb-2">
+        Verity Business Intelligence · Mesin #3 (Harga Kesalahan)
+      </span>
+      <h1 class="text-2xl md:text-3xl font-bold text-white">Kalkulator Kebocoran Profit & ROI Audit</h1>
+      <p class="text-slate-400 text-sm mt-1">Hitung estimasi kebocoran bulanan bisnis Anda dan cek rasio kelayakan investasi (Target P &le; 10%–15% &times; V).</p>
+    </header>
+
+    <div class="flex gap-2 mb-6">
+      <button id="tabMarketplace" onclick="setMode('marketplace')" class="px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-500 text-slate-950">
+        MCP #1: Audit Profit Marketplace
+      </button>
+      <button id="tabFinance" onclick="setMode('finance')" class="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-300">
+        MCP #2: Deteksi Kebocoran Keuangan
+      </button>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+        <h2 class="text-base font-semibold text-white">Parameter Bisnis Anda</h2>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Omzet Kotor Bulanan (Rp)</label>
+          <input id="gmvInput" type="number" value="350000000" step="10000000" oninput="recalc()"
+            class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Jam Kerja Admin Rekap / Rekonsiliasi per Bulan</label>
+          <input id="hoursInput" type="number" value="30" step="5" oninput="recalc()"
+            class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Asumsi Tingkat Kebocoran (%)</label>
+          <input id="leakPctInput" type="number" value="1.61" step="0.1" oninput="recalc()"
+            class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Asumsi Persetujuan Klaim / Pemulihan (%)</label>
+          <input id="approvalInput" type="number" value="50" step="5" oninput="recalc()"
+            class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+        </div>
+        <p class="text-xs text-slate-500">Angka dihitung secara deterministik untuk simulasi ROI; bukan jaminan hasil sebelum audit data riil.</p>
+      </section>
+
+      <section class="bg-slate-900 border border-emerald-800/60 rounded-2xl p-6 flex flex-col justify-between">
+        <div>
+          <div class="text-xs uppercase tracking-wider text-emerald-400 font-semibold mb-3">Estimasi Nilai Manfaat Bulanan (V)</div>
+          <div class="space-y-2 text-sm">
+            <div class="flex justify-between"><span class="text-slate-400">Estimasi Kebocoran Kotor</span><span id="outGrossLeak" class="font-semibold text-amber-400">-</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Kas Dipulihkan / Dicegah</span><span id="outNetLeak" class="text-white">-</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Efisiensi Jam Kerja Admin</span><span id="outAdminSave" class="text-white">-</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Penghematan Stop-Loss / Cashflow</span><span id="outStopLoss" class="text-white">-</span></div>
+            <div class="border-t border-slate-800 pt-2 mt-2 flex justify-between text-base font-bold">
+              <span class="text-white">Total Nilai Manfaat (V) / Bln</span>
+              <span id="outTotalV" class="text-emerald-400">-</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-6 bg-slate-950 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400">Rekomendasi Paket Verity BI</div>
+          <div id="outTier" class="text-lg font-bold text-white mt-0.5">-</div>
+          <div class="flex items-center justify-between mt-2 text-xs">
+            <span class="text-slate-400">Harga Uji (P): <strong id="outPrice" class="text-white">-</strong></span>
+            <span id="outRatio" class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700 font-semibold">-</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    let mode = "marketplace";
+    const rp = (n) => "Rp" + Math.round(n).toLocaleString("id-ID");
+
+    function setMode(m) {
+      mode = m;
+      document.getElementById("tabMarketplace").className = m === "marketplace"
+        ? "px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-500 text-slate-950"
+        : "px-4 py-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-300";
+      document.getElementById("tabFinance").className = m === "finance"
+        ? "px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-500 text-slate-950"
+        : "px-4 py-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-300";
+      document.getElementById("leakPctInput").value = m === "marketplace" ? "1.61" : "1.70";
+      document.getElementById("gmvInput").value = m === "marketplace" ? "350000000" : "500000000";
+      recalc();
+    }
+
+    function recalc() {
+      const gmv = Number(document.getElementById("gmvInput").value || 0);
+      const hours = Number(document.getElementById("hoursInput").value || 0);
+      const leakPct = Number(document.getElementById("leakPctInput").value || 0) / 100;
+      const approval = Number(document.getElementById("approvalInput").value || 50) / 100;
+
+      const grossLeak = gmv * leakPct;
+      const netLeak = grossLeak * approval;
+      const adminSave = hours * 50000;
+      const stopLoss = gmv * 0.008;
+      const totalV = netLeak + adminSave + stopLoss;
+
+      let tierName = "", price = 0, cycle = "";
+      if (mode === "marketplace") {
+        if (gmv < 300000000) { tierName = "Micro-MCP (Beli Putus)"; price = 299000; cycle = "sekali bayar"; }
+        else if (gmv < 1500000000) { tierName = "Professional Marketplace"; price = 750000; cycle = "/ bulan"; }
+        else { tierName = "Managed Marketplace MCP"; price = 4000000; cycle = "/ bulan"; }
+      } else {
+        if (gmv < 300000000) { tierName = "Micro-Finance MCP (Beli Putus)"; price = 499000; cycle = "sekali bayar"; }
+        else if (gmv < 2000000000) { tierName = "Professional Finance"; price = 1250000; cycle = "/ bulan"; }
+        else { tierName = "Managed Finance MCP"; price = 5000000; cycle = "/ bulan"; }
+      }
+
+      const ratio = totalV > 0 ? (price / totalV) * 100 : 0;
+      document.getElementById("outGrossLeak").textContent = rp(grossLeak);
+      document.getElementById("outNetLeak").textContent = rp(netLeak);
+      document.getElementById("outAdminSave").textContent = rp(adminSave);
+      document.getElementById("outStopLoss").textContent = rp(stopLoss);
+      document.getElementById("outTotalV").textContent = rp(totalV);
+      document.getElementById("outTier").textContent = tierName;
+      document.getElementById("outPrice").textContent = rp(price) + " " + cycle;
+      document.getElementById("outRatio").textContent = `Rasio P/V: ${ratio.toFixed(1)}% (${ratio <= 15 ? "Layak <= 15%" : "Evaluasi"})`;
+    }
+    recalc();
+  </script>
+</body>
+</html>

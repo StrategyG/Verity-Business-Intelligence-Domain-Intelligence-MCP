@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Static AST linter enforcing Zero-Float Arithmetic in src/verity/domain/ (TDD v0.2 Sec. 3).
+"""Static AST linter enforcing Zero-Float Arithmetic across Verity BI MCP #1 and MCP #2.
 
 Exits with code 0 if clean, or code 1 with line-by-line violations if any float literal,
-float() cast, or float type annotation is found in deterministic financial domain modules.
+float() cast, or float type annotation is found in deterministic financial modules.
 Allows defensive `isinstance(x, float)` runtime rejection guards.
 """
 import ast
@@ -15,7 +15,6 @@ def scan_file(path: Path) -> list[str]:
     source = path.read_text(encoding="utf-8")
     tree = ast.parse(source, filename=str(path))
 
-    # Track `float` Name nodes used specifically as the second arg of `isinstance(..., float)`
     allowed_isinstance_float_ids: set[int] = set()
     for node in ast.walk(tree):
         if (
@@ -54,20 +53,29 @@ def scan_directory(domain_dir: Path) -> list[str]:
 
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
-    domain_dir = root / "src" / "verity" / "domain"
-    if not domain_dir.exists():
-        print(f"ERROR: Domain directory not found: {domain_dir}", file=sys.stderr)
+    targets = [
+        root / "src" / "verity" / "domain",
+        root / "src" / "verity_finance" / "domain",
+        root / "src" / "verity_finance" / "core",
+    ]
+    existing = [t for t in targets if t.exists()]
+    if not existing:
+        print("ERROR: No Verity domain directories found.", file=sys.stderr)
         return 2
 
-    violations = scan_directory(domain_dir)
+    violations: list[str] = []
+    py_count = 0
+    for target in existing:
+        py_count += len(list(target.rglob("*.py")))
+        violations.extend(scan_directory(target))
+
     if violations:
         print("ZERO-FLOAT AST LINTER FAILED:", file=sys.stderr)
         for v in violations:
             print(f"  - {v}", file=sys.stderr)
         return 1
 
-    py_count = len(list(domain_dir.rglob("*.py")))
-    print(f"ZERO-FLOAT AST LINTER PASSED: {py_count} domain files verified with 0 float violations.")
+    print(f"ZERO-FLOAT AST LINTER PASSED: {py_count} domain/core files across MCP #1 & MCP #2 verified with 0 float violations.")
     return 0
 
 

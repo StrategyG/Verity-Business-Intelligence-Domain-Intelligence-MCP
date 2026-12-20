@@ -1,6 +1,6 @@
 [project]
 name = "verity-bi-mcp"
-version = "0.6.0"
+version = "0.7.0"
 description = "Verity Business Intelligence — Deterministic Marketplace Profit & Leakage Auditor MCP Server"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -27,6 +27,7 @@ dev = [
 
 [project.scripts]
 verity-mcp = "verity.mcp_server.server:main"
+verity-finance-mcp = "verity_finance.mcp_server.server:main"
 
 [build-system]
 requires = ["setuptools>=61.0"]

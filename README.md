@@ -1,58 +1,31 @@
-# Verity Business Intelligence — Domain Intelligence MCP (`v0.6.0`)
+# Verity Business Intelligence — Domain Intelligence MCP (v0.7.0)
 
-> *"Kita tidak menjual konektor AI. Kita menjual kepastian proses bisnis."*
+Deterministic-first, risk-hardened Business Intelligence MCP ecosystem built for Indonesian UMKM, multi-branch retail, digital agencies, and B2B distributors.
 
-**Verity Business Intelligence** adalah infrastruktur **Marketplace Profit & Leakage Auditor** berbasis **Model Context Protocol (MCP)** dan mesin aturan **deterministik murni (`Decimal`, Zero-Float)** untuk penjual Shopee Indonesia. Dirancang selaras dengan **Blueprint PRD v1.2** dan **Technical Design Doc (TDD) v0.2 (Risk-Hardened)**.
+## Ecosystem Modules
 
-## Arsitektur & Jaminan Teknis (v0.6.0)
-- **Zero-Float Arithmetic (`scripts/check_zero_float.py`):** Seluruh komputasi finansial di `src/verity/domain/` wajib menggunakan `decimal.Decimal` (`prec=28, ROUND_HALF_UP`) dan lolos static AST linter.
-- **Anti SQL Fan-Out & Fee Cap Shopee:** Pre-agregasi level `order_sn` sebelum rekonsiliasi escrow, mendukung aturan tarif berversi (`seller_tier`, `category_code`, `effective_from/to`) serta batas atas (*fee cap*) komisi & layanan XTRA.
-- **Privasi UU PDP No. 27/2022:** Pemrosesan streaming *in-memory* tanpa menyimpan berkas mentah CSV/XLSX ke disk (`pii_scrubber.py`), deduplikasi berbasis hash SHA-256.
-- **Smart Multi-Sheet `.xlsx` Detector (`csv_parser.py`):** Memindai seluruh sheet dan mendeteksi baris header aktual (hingga baris ke-25) pada ekspor asli Shopee Seller Centre.
-- **Multi-Tenant PostgreSQL 16 RLS (`alembic/versions/`):** Isolasi tenant `PERMISSIVE` + `WITH CHECK` (`NOBYPASSRLS`), `audit_logs` *append-only* (`REVOKE UPDATE/DELETE`), serta `job_leases` berbasis `RETURNING fencing_token`.
-- **Anti-Halusinasi AI (`EvidenceGuardV2` + `prompt_templates.py`):** LLM bersifat *strictly read-only* terhadap `executive_metrics_locked` dengan verifikasi numerik `Decimal` eksak dan *deterministic fallback* otomatis.
-- **Async MCP Server (`verity-mcp`):** 4 tool MCP terautentikasi `api_key` (`ingest_marketplace_report`, `reconcile_settlement_and_fees`, `calculate_sku_profit_and_margin`, `generate_audit_leakage_report`) mendukung transport `stdio` dan `sse`.
+### 1. MCP #1 — Marketplace Profit & Leakage Auditor (`verity`, v0.6.1)
+- Deterministic Shopee ID order, escrow settlement, HPP/COGS, and fee-rule reconciliation (`Decimal` Zero-Float arithmetic).
+- 20 Golden Test Cases + Gate G3 1,000-order benchmark (<10s SLA, 0 PII leaks) + `EvidenceGuardV2` anti-hallucination guard.
+- CLI entrypoint: `verity-mcp`
 
-## Status Release Gates (G0–G4)
-| Gate | Cakupan | Status |
-| :--- | :--- | :--- |
-| **G0** | Schema & Contract Freeze (`shopee_id_v1.yaml`, `shopee_id_2026_12.yaml`, DDL RLS) | Terverifikasi |
-| **G1** | 20/20 Golden Test Cases + Zero-Float AST Linter (deviasi Rp0,00) | Terverifikasi |
-| **G2** | Multi-Tenant RLS Penetration Test + UU PDP Zero-PII + `EvidenceGuardV2` | Terverifikasi (CI PostgreSQL 16) |
-| **G3** | Pilot Dry-Run 1.000 baris transaksi `< 10 detik` (`test_gate_g3_performance.py`) | Terverifikasi |
-| **G4** | Pilot Deployment (3–5 Seller Shopee + DPA Ringkas UU PDP) | Siap Eksekusi |
+### 2. MCP #2 — Verity Finance MCP (`verity_finance`, v0.2.0)
+- Downstream partner to MCP #1: reconciles Released Escrow Settlement Batches, QRIS/POS/Payment Gateway settlements, and AP/AR invoices against BCA KlikBisnis, Mandiri Kopra, and BRI CMS bank mutations.
+- **6 Canonical Findings**: `DUPLICATE_SUPPLIER_PAYMENT`, `MDR_FEE_OVERCHARGE`, `UNRECONCILED_INFLOW_GAP`, `UNAUTHORIZED_OUTFLOW_SPIKE`, `RECURRING_LEAK_SUBSCRIPTION`, `OVERDUE_AR_TRAP` (plus `IN_TRANSIT_SETTLEMENT` weekend cut-off handling).
+- **4 FastMCP Tools**: `ingest_finance_statement`, `reconcile_cash_and_invoices`, `analyze_cashflow_and_anomalies`, `generate_finance_audit_pack`.
+- **Shared Core Engine #5**: Pay-Per-Call usage metering with 500 free calls + Rupiah hard cap (`api_usage_meters`) and multi-tenant branding (`whitelabel_configs`).
+- **UU PDP No. 27/2022 Compliance**: In-memory `account_last4` masking, NIK/Phone/Email regex redaction, zero raw disk persistence, and append-only `finance_findings`.
+- CLI entrypoint: `verity-finance-mcp`
 
-## Quickstart
+### 3. Interactive Cost-of-Error & ROI Calculator
+- `tools/Verity_Kalkulator_Harga_Kesalahan_ROI.html`: Standalone interactive calculator enforcing the Verity value-metric pricing rule ($P \le 10\%\text{–}15\% \times V$) for both MCP #1 and MCP #2.
+
+## Verification & Quality Gates (CI)
 ```bash
-# 1. Instalasi lokal (Python 3.11+)
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-
-# 2. Jalankan Zero-Float AST Linter & seluruh automated tests (TC-01 s.d. TC-37 + Gate G3)
+# 1. Zero-Float AST Linter (MCP #1 + MCP #2)
 python3 scripts/check_zero_float.py
+
+# 2. Full Unit & Golden Test Suite (MCP #1 + MCP #2)
 PYTHONPATH=src python3 -m unittest discover -s tests -v
-
-# 3. Jalankan PostgreSQL 16 (auto-init RLS + dev seed) + FastAPI + Web UI
-docker compose up --build
-# Web UI: http://localhost:8000
-# API Key Demo: verity_dev_demo_key_change_in_prod
-
-# 4. Jalankan MCP Server (stdio / sse)
-verity-mcp --transport stdio
 ```
-
-## Konfigurasi MCP Client (Claude Desktop / Cursor / Gemini CLI)
-```json
-{
-  "mcpServers": {
-    "verity-bi": {
-      "command": "verity-mcp",
-      "args": ["--transport", "stdio"],
-      "env": {
-        "VERITY_DEMO_API_KEY": "verity_dev_demo_key_change_in_prod",
-        "VERITY_DEMO_TENANT_ID": "11111111-1111-1111-1111-111111111111"
-      }
-    }
-  }
-}
-```
+PostgreSQL 16 Gate G2 live RLS penetration tests (`tests/test_live_postgres_rls.py` & `tests/test_live_postgres_finance_rls.py`) run automatically in GitHub Actions against `postgres:16-alpine` with `0001`, `0002`, and `0003_finance_mcp_schema_and_rls.sql`.
