@@ -21,7 +21,9 @@ from verity_inventory.domain.models import (
 )
 from verity_inventory.domain.reconciler import InventoryReconciler
 from verity_inventory.ingest.inventory_parser import DuplicateUploadError, SchemaDriftError, SmartInventoryParser
-from verity_inventory.mcp_server.server import AuthError, InventoryApiKeyAuthenticator, InventoryMcpService
+from verity.api.auth import ApiKeyAuthenticator, UnauthorizedTenantError
+from verity.mcp_server.p0_common import FilePillarStore
+from verity_inventory.mcp_server.server import REPORT_TYPES, InventoryMcpService
 
 
 def _dt(iso_date: str) -> datetime:
@@ -287,21 +289,22 @@ class TestVerityInventory15GoldenCases(unittest.TestCase):
             )
 
     def test_itc14_multi_tenant_isolation_and_auth_binding(self) -> None:
-        auth = InventoryApiKeyAuthenticator()
-        auth.register_key("vk_inv_tenant_a", self.tenant_a)
-        auth.register_key("vk_inv_tenant_b", self.tenant_b)
-        svc = InventoryMcpService(authenticator=auth)
+        auth = ApiKeyAuthenticator(static_key_map={
+            "vk_inv_tenant_a": self.tenant_a, "vk_inv_tenant_b": self.tenant_b})
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        svc = InventoryMcpService(authenticator=auth, store=FilePillarStore(
+            "inventory", REPORT_TYPES, data_dir=tmp.name))
         svc.seed_tenant_data(
             self.tenant_a,
             movements=[StockMovement("WH-A", "SKU-1", MovementType.OPENING, 100, Decimal("50000"), "OP-A", _dt("2026-05-01"))],
             opnames=[StockOpnameCount("WH-A", "B-A", date(2026, 5, 31), "SKU-1", 80, Decimal("50000"))],
         )
-        rec_a = svc.reconcile_inventory_and_returns("vk_inv_tenant_a", "2026-05-01", "2026-05-31")
+        rec_a = svc.reconcile_inventory_and_returns(self.tenant_a, "2026-05-01", "2026-05-31")
         # Tenant B cannot access Tenant A's audit_run_id
-        with self.assertRaises(KeyError):
-            svc.analyze_stock_health_and_claims("vk_inv_tenant_b", rec_a["audit_run_id"])
-        with self.assertRaises(AuthError):
-            svc.reconcile_inventory_and_returns("invalid_key", "2026-05-01", "2026-05-31")
+        with self.assertRaises(UnauthorizedTenantError):
+            svc.analyze_stock_health_and_claims(self.tenant_b, rec_a["audit_run_id"])
+        with self.assertRaises(UnauthorizedTenantError):
+            auth.authenticate_headers({"Authorization": "Bearer invalid_key"})
 
     def test_itc15_evidence_guard_v2_blocks_hallucination(self) -> None:
         locked = {
@@ -327,17 +330,17 @@ class TestVerityInventory15GoldenCases(unittest.TestCase):
         self.assertIn("Rp5.310.000", safe)
 
     def test_synthetic_simulation_and_4_fastmcp_tools_plus_hard_cap(self) -> None:
-        auth = InventoryApiKeyAuthenticator()
-        auth.register_key("vk_sim_key", self.tenant_a)
+        auth = ApiKeyAuthenticator(static_key_map={"vk_sim_key": self.tenant_a})
         meter = InventoryUsageMeter()
         meter.register_tenant(self.tenant_a, free_quota=4, rate_per_call_idr=Decimal("250"), hard_cap_idr=Decimal("250"))
-        svc = InventoryMcpService(authenticator=auth, meter=meter)
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        svc = InventoryMcpService(authenticator=auth, meter=meter, store=FilePillarStore(
+            "inventory", REPORT_TYPES, data_dir=tmp.name))
 
-        with tempfile.TemporaryDirectory() as td:
-            csv_file = Path(td) / "opname.csv"
-            csv_file.write_text("SKU,Qty,HPP\nSKU-OP,76,90000\n", encoding="utf-8")
-            ing = svc.ingest_inventory_report("vk_sim_key", "stock_opname", "WH-MAIN", str(csv_file), "2026-05-01", "2026-05-31")
-            self.assertEqual(ing["status"], "PARSED_SUCCESSFULLY")
+        ing = svc.ingest_inventory_report(
+            self.tenant_a, "stock_opname", "WH-MAIN",
+            b"SKU,Qty,HPP\nSKU-OP,76,90000\n", "opname.csv", "2026-05-01", "2026-05-31")
+        self.assertEqual(ing["status"], "INGESTED")
 
         svc.seed_tenant_data(
             self.tenant_a,
@@ -352,23 +355,23 @@ class TestVerityInventory15GoldenCases(unittest.TestCase):
             ],
         )
         rec = svc.reconcile_inventory_and_returns(
-            "vk_sim_key", "2026-05-01", "2026-05-31", total_inventory_value_override_idr="300000000.00"
+            self.tenant_a, "2026-05-01", "2026-05-31", total_inventory_value_override_idr="300000000.00"
         )
         # 18*105k (1.890.000) + 7*180k (1.260.000) + 24*90k (2.160.000) = 5.310.000
         self.assertEqual(rec["total_direct_leakage_idr"], "5310000.00")
 
-        health = svc.analyze_stock_health_and_claims("vk_sim_key", rec["audit_run_id"])
+        health = svc.analyze_stock_health_and_claims(self.tenant_a, rec["audit_run_id"])
         self.assertEqual(health["inventory_summary"]["shrinkage_rate_pct"], "1.77")
         self.assertEqual(len(health["urgent_claims_expiring"]), 2)
 
-        pack = svc.generate_inventory_audit_pack("vk_sim_key", rec["audit_run_id"])
+        pack = svc.generate_inventory_audit_pack(self.tenant_a, rec["audit_run_id"])
         self.assertEqual(len(pack["evidence_bundle_hash"]), 64)
         self.assertIn("TRK-C1", pack["claims_and_variance_csv"])
 
         # Call 5 hits 1 billable call (Rp250 == cap OK), Call 6 exceeds hard cap (Rp500 > Rp250)
-        svc.analyze_stock_health_and_claims("vk_sim_key", rec["audit_run_id"])
+        svc.analyze_stock_health_and_claims(self.tenant_a, rec["audit_run_id"])
         with self.assertRaises(HardCapExceededError):
-            svc.analyze_stock_health_and_claims("vk_sim_key", rec["audit_run_id"])
+            svc.analyze_stock_health_and_claims(self.tenant_a, rec["audit_run_id"])
 
     def test_schema_drift_fail_fast(self) -> None:
         bad_csv = b"ColA,ColB\n1,2\n"
