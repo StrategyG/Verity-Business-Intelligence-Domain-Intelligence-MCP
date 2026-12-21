@@ -13,6 +13,15 @@ dinamis); angka komponen historis adalah penanda rilis lama.
   belum ada transport/auth/tool terdaftar untuk keempatnya; versi paket
   tetap 0.10.0 sampai keputusan rilis terpisah.
 
+## Belum dirilis
+
+- Paket overlay menjadi MCP server nyata: Compliance (8040, advisory-only),
+  Lead Risk (8050, advisory-only), Marketing (8060), Swarm (8070) —
+  streamable-http + stdio, auth header authenticator bersama,
+  ProductionGuard, threadpool, laporan/state persisten tenant-scoped,
+  schema tanpa PII mentah (last4 saja). Katalog swarm adalah registri
+  allowlist, bukan agen otonom; swarm tidak membaca data pilar persisten.
+
 ## v0.10.0 — 2026-12-21
 
 Empat komponen satu kontrak MCP modern + keras produksi + lisensi proprietary

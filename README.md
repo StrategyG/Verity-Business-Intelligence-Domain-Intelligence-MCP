@@ -10,14 +10,14 @@ Ekosistem Tri-Pilar **Model Context Protocol (MCP)** deterministik + **Unified E
 | **MCP #2 — Finance** | `src/verity_finance/` | `v0.10.0` | `0003` | Rekonsiliasi kas bank/QRIS/AP/AR, 4 FastMCP tools, append-only `finance_findings`, 15 FTC (`FTC-01`–`FTC-15`) |
 | **MCP #3 — Inventory** | `src/verity_inventory/` | `v0.10.0` | `0004` | Kartu stok, RTO >T+3, klaim kurir, BOM explosion, UoM, In-Transit, Dead Stock & Stockout, 15 ITC (`ITC-01`–`ITC-15`) |
 | **Executive Gateway** | `src/verity_gateway/` | `v0.10.0` | `0005` | MCP modern read-only (FastMCP streamable-http/stdio, port 8030), briefing lintas pilar dari audit persisten, EvidenceGuard, 10 GTC (`GTC-01`–`GTC-10`) |
-| **Compliance & Penalty Guard** (domain) | `src/verity_compliance/` | `v0.10.0` | `0006` | Pustaka domain advisory-only + 15 CTC; **belum MCP server** (tanpa transport/auth/tool terdaftar) |
-| **Lead & B2B Risk** (domain) | `src/verity_lead_risk/` | `v0.10.0` | `0007` | Pustaka domain advisory-only + 15 LTC; **belum MCP server** |
-| **Marketing Auditor** (domain) | `src/verity_marketing/` | `v0.10.0` | `0009` | Pustaka domain + 15 M6TC; **belum MCP server** |
-| **Swarm & Self-Healing** (domain) | `src/verity_swarm/` | `v0.10.0` | `0008`, `0009` | Pustaka domain/platform orkestrasi + 12 STC + 8 V2TC; **belum MCP server** |
+| **MCP #4 — Compliance & Penalty Guard** | `src/verity_compliance/` | `v0.10.0` | `0006` | MCP advisory-only (streamable-http/stdio, port 8040), 3 tool, 15 CTC |
+| **MCP #5 — Lead & B2B Risk** | `src/verity_lead_risk/` | `v0.10.0` | `0007` | MCP advisory-only (port 8050), 3 tool, 15 LTC |
+| **MCP #6 — Marketing Auditor** | `src/verity_marketing/` | `v0.10.0` | `0009` | MCP (port 8060), 3 tool, 15 M6TC |
+| **Swarm & Self-Healing** | `src/verity_swarm/` | `v0.10.0` | `0008`, `0009` | MCP (port 8070), 17 tool katalog/HITL/recovery/canary/what-if, 12 STC + 8 V2TC |
 
 Versi di tabel adalah **versi paket terpadu** (satu sumber kebenaran:
 `verity.__version__`, dibaca `pyproject.toml` sebagai versi dinamis dan
-dipakai `serverInfo` ketiga pilar + Gateway serta `__version__` tiap paket komponen).
+dipakai `serverInfo` semua server MCP serta `__version__` tiap paket komponen).
 Angka komponen historis (Marketplace v0.6.1, Finance v0.2.0, Inventory
 v0.1.0, Gateway v0.2.0) adalah penanda rilis lama per komponen, bukan versi
 yang dilaporkan server saat ini.
@@ -171,11 +171,24 @@ Marketplace, Finance, Inventory, dan Gateway berbagi guard produksi yang sama
   deployment multi-instance membutuhkan store bersama. Throughput CPU
   bersamaan tetap terbatas GIL Python.
 
+## Overlay MCP (Compliance, Lead Risk, Marketing, Swarm)
+
+Keempat paket overlay kini MCP server nyata dengan kontrak yang sama
+(streamable-http + stdio, auth header, ProductionGuard, threadpool):
+Compliance port 8040 dan Lead Risk 8050 **advisory-only**, Marketing 8060,
+Swarm 8070. Domain overlay adalah kalkulasi dari parameter, bukan ingest
+berkas dataset: tool menerima parameter tervalidasi (NPWP/rekening/nomor
+izin hanya last4), laporan tersimpan tenant-scoped untuk dibaca ulang dan
+briefing EvidenceGuard. Swarm: katalog 14 agen adalah registri allowlist
+deterministik, bukan agen otonom yang berjalan; state HITL/recovery/canary
+persisten tenant-scoped; swarm tidak membaca data pilar persisten.
+
 ## Deploy (Docker)
 
 Satu image menjalankan satu pilar MCP per container; pilar dipilih lewat
 `VERITY_PILLAR` (`marketplace` port 8000, `finance` 8010, `inventory` 8020,
-`gateway` 8030). Container berjalan sebagai user non-root, data persisten di
+`gateway` 8030, `compliance` 8040, `lead_risk` 8050, `marketing` 8060,
+`swarm` 8070). Container berjalan sebagai user non-root, data persisten di
 volume `/data`, healthcheck ke `GET /healthz`. Gateway membaca volume ketiga
 pilar secara read-only (cache pulse-nya di volume `gateway_data` sendiri).
 Kredensial wajib diisi operator — tidak ada
@@ -183,7 +196,7 @@ kredensial contoh yang bisa dipakai, dan server menolak start tanpa key:
 
 ```bash
 export VERITY_API_KEYS_JSON='{"tenant-saya":"<api_key_entropi_tinggi>"}'
-docker compose up -d --build          # tiga pilar MCP + Gateway
+docker compose up -d --build          # tiga pilar + Gateway + overlay MCP
 curl http://127.0.0.1:8000/healthz    # {"status":"ok","pillar":"marketplace","version":"0.10.0"}
 # endpoint MCP: http://127.0.0.1:8000/mcp (header Authorization: Bearer <key>)
 ```

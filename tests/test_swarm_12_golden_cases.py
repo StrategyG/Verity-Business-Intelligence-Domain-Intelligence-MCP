@@ -1,4 +1,4 @@
-"""Verity Multi-Agent Swarm (14 Agents, 35 Unique Tools) — 12 Golden Test Cases (STC-01 to STC-12)."""
+"""Verity Multi-Agent Swarm (14 Agents, 44 Unique Tools) — 12 Golden Test Cases (STC-01 to STC-12)."""
 from decimal import Decimal
 from pathlib import Path
 import unittest

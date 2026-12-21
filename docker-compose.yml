@@ -1,4 +1,4 @@
-# Verity MCP — deploy tiga pilar + Executive Gateway (lisensi proprietary, lihat LICENSE).
+# Verity MCP — deploy tiga pilar + Executive Gateway + overlay (Compliance/Lead Risk/Marketing/Swarm) (lisensi proprietary, lihat LICENSE).
 #
 # Wajib diisi operator (tidak ada kredensial contoh yang bisa dipakai):
 #   VERITY_API_KEYS_JSON='{"tenant-saya":"<api_key_entropi_tinggi>"}'
@@ -91,6 +91,66 @@ services:
       - inventory_data:/pillar-inventory:ro
       - gateway_data:/gateway-data
 
+  compliance:
+    <<: *mcp-common
+    container_name: verity_compliance_mcp
+    environment:
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: compliance
+      VERITY_MCP_PORT: "8040"
+    ports:
+      - "127.0.0.1:8040:8040"
+    volumes:
+      - compliance_data:/data
+
+  lead_risk:
+    <<: *mcp-common
+    container_name: verity_lead_risk_mcp
+    environment:
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: lead_risk
+      VERITY_MCP_PORT: "8050"
+    ports:
+      - "127.0.0.1:8050:8050"
+    volumes:
+      - lead_risk_data:/data
+
+  marketing:
+    <<: *mcp-common
+    container_name: verity_marketing_mcp
+    environment:
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: marketing
+      VERITY_MCP_PORT: "8060"
+    ports:
+      - "127.0.0.1:8060:8060"
+    volumes:
+      - marketing_data:/data
+
+  swarm:
+    <<: *mcp-common
+    container_name: verity_swarm_mcp
+    environment:
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: swarm
+      VERITY_MCP_PORT: "8070"
+    ports:
+      - "127.0.0.1:8070:8070"
+    volumes:
+      - swarm_data:/data
+
   # REST API lama (bukan MCP): hanya jalan bila profile diaktifkan eksplisit,
   # mis. `docker compose --profile rest up api`.
   api:
@@ -143,4 +203,8 @@ volumes:
   finance_data:
   inventory_data:
   gateway_data:
+  compliance_data:
+  lead_risk_data:
+  marketing_data:
+  swarm_data:
   pgdata:

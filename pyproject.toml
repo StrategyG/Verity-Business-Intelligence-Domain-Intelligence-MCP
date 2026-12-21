@@ -31,6 +31,10 @@ verity-mcp = "verity.mcp_server.server:main"
 verity-finance-mcp = "verity_finance.mcp_server.server:main"
 verity-inventory-mcp = "verity_inventory.mcp_server.server:main"
 verity-gateway-mcp = "verity_gateway.mcp_server.server:main"
+verity-compliance-mcp = "verity_compliance.mcp_server.server:main"
+verity-lead-risk-mcp = "verity_lead_risk.mcp_server.server:main"
+verity-marketing-mcp = "verity_marketing.mcp_server.server:main"
+verity-swarm-mcp = "verity_swarm.mcp_server.server:main"
 
 [build-system]
 requires = ["setuptools>=61.0"]
