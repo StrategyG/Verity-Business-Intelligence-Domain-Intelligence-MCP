@@ -1,0 +1,89 @@
+# Verity — Runbook Produksi (pilot-ready, belum production-ready)
+
+Status jujur per 22 Des 2026: kode v2.1.0 siap pilot satu tenant/internal.
+Belum production-ready sampai checklist go-live di bawah terpenuhi semua.
+
+## Arsitektur
+Sembilan server MCP streamable-http+stdio satu kontrak auth header:
+Marketplace 8000, Finance 8010, Inventory 8020, Gateway 8030,
+Compliance 8040 (advisory-only), Lead Risk 8050 (advisory-only),
+Marketing 8060, Swarm 8070, Dot-OS + Reverse-MCP 8080.
+Reverse-MCP hanya alert persisten, tidak mengirim email/WA/webhook.
+
+## Deploy (compose)
+Prasyarat: Docker daemon + compose di mesin target (**NOT VERIFIED** di VM
+pengembangan — daemon tidak jalan; entrypoint/compose YAML/wheel terbukti).
+1. Salin `.env.example` ke `.env`, isi wajib:
+   - `VERITY_API_KEYS_JSON` peta tenant→key entropi tinggi (tanpa ini
+     server menolak start — disengaja).
+   - `POSTGRES_PASSWORD` wajib operator (profile `postgres`).
+   - `APP_ENV=production` + `VERITY_REVERSE_MCP_WEBHOOK_SECRET` >=16
+     karakter (Dot-OS fail-closed tanpa ini).
+   - Opsional: `DATABASE_URL`, `VERITY_GUARD_STATE_BACKEND=file|postgres`,
+     `VERITY_METERING_STATE_BACKEND=file|postgres`, rate limit/konkurensi.
+2. `docker compose --profile postgres up -d` (port host bind 127.0.0.1;
+   ekspos keluar hanya lewat reverse proxy TLS / Secure MCP Tunnel).
+3. Verifikasi tiap server: `GET /healthz` ok + versi, initialize tanpa
+   auth 401, dengan auth 200, tools/list sesuai (4/4/4/3/3/3/3/17/9).
+   Otomatis: `python scripts/pilot_readiness_check.py` (port uji terisolasi).
+
+## Migrasi PostgreSQL 0001–0013
+Terapkan berurutan: `for f in alembic/versions/0*.sql; do psql
+-v ON_ERROR_STOP=1 -f "$f"; done` (idempoten; RLS FORCE + policy tenant).
+Tenant jalur PostgreSQL harus UUID terdaftar. Bukti drill 22 Des 2026:
+0001–0013 bersih di PostgreSQL 16, 60 tabel.
+
+## Backup / restore
+- Backup: `scripts/backup_postgres.sh` (compose) atau jalur langsung
+  `DATABASE_URL=... BACKUP_DIR=... scripts/backup_postgres.sh`
+  (pg_dump + gzip + sha256, retensi 90 hari).
+- Restore menimpa database: wajib `RESTORE_CONFIRM=yes`, checksum
+  diverifikasi dulu. Drill terbukti: 101 baris tenant + 60 tabel sesudah
+  restore; tanpa konfirmasi exit 2.
+- Jadwalkan backup harian + uji restore berkala ke database kosong.
+
+## Rotasi key
+- Key tenant: buat key baru, tambah ke `VERITY_API_KEYS_JSON`, restart,
+  verifikasi initialize 200 key baru, hapus key lama, restart, verifikasi
+  key lama 401. Jangan pernah menempel key di chat/log.
+- Restricted API key tunnel (Tunnels Read+Use saja): buat di OpenAI
+  Platform, pasang hanya lewat jalur aman ke
+  `~/.config/verity-tunnel/control-plane.key` (izin 600), jalankan
+  `run-verity-tunnel.sh` satu perintah; tanpa key skrip gagal jelas
+  `BLOCKED: ... control-plane.key belum ada` (teruji kering).
+- Webhook secret Reverse-MCP: rotasi bersamaan pengirim; HMAC anti-replay
+  300 detik.
+
+## Monitoring
+- `GET /healthz` tanpa auth (status/pillar/version) untuk uptime check.
+- `GET /metrics` wajib auth (counter ringkas, tanpa data tenant).
+- Log JSON stderr per request/tool: tenant ter-hash, tanpa key/PII/payload.
+  Alert: 5xx, lonjakan 401/429, healthz gagal, disk volume data,
+  backup gagal/terlambat, sertifikat TLS kedaluwarsa.
+
+## Insiden
+1. Server mati: cek healthz + log JSON terakhir; restart layanan pilar;
+   data persisten tenant-scoped tidak hilang (volume/store).
+2. 401 massal: cek rotasi key/env; jangan aktifkan fallback apa pun.
+3. 429: rate limit per tenant (default 120/menit) — naikkan env hanya
+   dengan alasan tercatat.
+4. Dugaan kebocoran key: rotasi segera (di atas), cabut key lama,
+   periksa log hash tenant terdampak.
+5. Restore darurat: backup terakhir + `RESTORE_CONFIRM=yes` ke database
+   baru, verifikasi jumlah baris/tabel, baru alihkan `DATABASE_URL`.
+
+## Checklist go-live (semua wajib sebelum klaim production-ready)
+- [ ] Restricted API key tunnel terpasang jalur aman; tunnel-client jalan;
+      health 127.0.0.1:18081 ok; konektor ChatGPT terdaftar; tools/list +
+      tools/call dari ChatGPT terbukti. **NOT VERIFIED** (menunggu pemilik akun).
+- [ ] Build image Docker + compose up di mesin target terbukti.
+      **NOT VERIFIED** (daemon VM pengembangan tidak jalan).
+- [ ] Deploy di infrastruktur produksi (TLS, volume persisten, backup
+      terjadwal + drill restore di target).
+- [ ] Pilot tenant nyata berbayar + validasi ekspor nyata (bukan sintetis).
+      **NOT VERIFIED**.
+- [ ] Tools/call klien asli Gemini/OpenCode (login model). **NOT VERIFIED**.
+- [x] Pilot deploy lokal 9 server + E2E sintetis 2.000 order angka cocok
+      hitung independen + isolasi tenant (`scripts/pilot_readiness_check.py`).
+- [x] Drill backup/restore PostgreSQL lokal (101 baris, 60 tabel).
+- [x] Suite hijau + zero-float; lisensi proprietary.

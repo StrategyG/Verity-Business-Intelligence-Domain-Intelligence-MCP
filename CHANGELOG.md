@@ -5,6 +5,17 @@ dicatat di berkas ini. Versi di sini adalah versi paket terpadu, satu sumber
 kebenaran di `verity.__version__` (dibaca `pyproject.toml` sebagai versi
 dinamis); angka komponen historis adalah penanda rilis lama.
 
+## Belum dirilis
+
+- Kesiapan pilot produksi: `scripts/pilot_readiness_check.py` (pilot deploy
+  lokal 9 server port terisolasi + E2E sintetis 2.000 order angka cocok
+  hitung independen + isolasi tenant), drill backup/restore PostgreSQL
+  terbukti (skrip backup/restore kini mendukung jalur langsung
+  `DATABASE_URL` tanpa Docker, konfirmasi restore tetap wajib),
+  `docs/PRODUCTION_RUNBOOK.md` + `docs/PILOT-READINESS-EVIDENCE.md`.
+  Status tetap pilot-ready, bukan production-ready: key tunnel/Docker/
+  pilot berbayar NOT VERIFIED.
+
 ## v2.1.0 — 2026-12-22
 
 Sembilan server MCP: Dot-OS + Reverse-MCP (PR #14) di atas perbaikan
