@@ -9,7 +9,12 @@ TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_FILE="${BACKUP_DIR}/verity_bi_${TIMESTAMP}.sql.gz"
 
 mkdir -p "${BACKUP_DIR}"
-docker compose exec -T postgres pg_dump -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" --no-owner --clean --if-exists | gzip -9 > "${OUT_FILE}"
+if [ -n "${DATABASE_URL:-}" ]; then
+  # Jalur langsung tanpa Docker (drill/operator): DATABASE_URL dari env.
+  pg_dump "${DATABASE_URL}" --no-owner --clean --if-exists | gzip -9 > "${OUT_FILE}"
+else
+  docker compose exec -T postgres pg_dump -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" --no-owner --clean --if-exists | gzip -9 > "${OUT_FILE}"
+fi
 sha256sum "${OUT_FILE}" > "${OUT_FILE}.sha256"
 
 # Enforce UU PDP No. 27/2022 max 90-day retention policy

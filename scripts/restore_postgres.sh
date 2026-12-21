@@ -21,5 +21,9 @@ if [ -f "${BACKUP_FILE}.sha256" ]; then
   sha256sum -c "${BACKUP_FILE}.sha256"
 fi
 
-gunzip -c "${BACKUP_FILE}" | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER}" -d "${POSTGRES_DB}"
+if [ -n "${DATABASE_URL:-}" ]; then
+  gunzip -c "${BACKUP_FILE}" | psql -v ON_ERROR_STOP=1 "${DATABASE_URL}"
+else
+  gunzip -c "${BACKUP_FILE}" | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER}" -d "${POSTGRES_DB}"
+fi
 echo "Restore completed successfully from ${BACKUP_FILE}"
