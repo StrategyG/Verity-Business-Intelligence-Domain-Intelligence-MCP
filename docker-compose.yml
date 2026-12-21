@@ -169,7 +169,7 @@ services:
       - marketplace_data:/data
 
   # PostgreSQL opsional untuk jalur DATABASE_URL. Initdb memasang skema
-  # 0001-0009 berurutan pada volume kosong; database yang sudah ada
+  # 0001-0010 berurutan pada volume kosong; database yang sudah ada
   # menerapkan migrasi baru secara manual oleh operator.
   postgres:
     profiles: ["postgres"]
@@ -192,6 +192,7 @@ services:
       - ./alembic/versions/0007_lead_risk_mcp_schema_and_rls.sql:/docker-entrypoint-initdb.d/07_lead_risk.sql:ro
       - ./alembic/versions/0008_swarm_orchestration_hub_and_rls.sql:/docker-entrypoint-initdb.d/08_swarm.sql:ro
       - ./alembic/versions/0009_v2_self_healing_mcp6_and_rls.sql:/docker-entrypoint-initdb.d/09_self_healing.sql:ro
+      - ./alembic/versions/0010_overlay_reports_and_shared_guard_state.sql:/docker-entrypoint-initdb.d/10_overlay_guard.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U verity_admin -d verity_bi"]
       interval: 5s

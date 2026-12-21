@@ -167,9 +167,15 @@ Marketplace, Finance, Inventory, dan Gateway berbagi guard produksi yang sama
   concurrency-rejected/tool calls) tanpa data tenant.
 - **`serverInfo.version`** menampilkan versi Verity (2.0.0), bukan versi
   library MCP.
-- Batasan jujur: state rate limit/semaphore/metrics in-memory per proses;
-  deployment multi-instance membutuhkan store bersama. Throughput CPU
-  bersamaan tetap terbatas GIL Python.
+- State guard default in-memory per proses; multi-instance dapat memakai
+  backend bersama `VERITY_GUARD_STATE_BACKEND=file` (+
+  `VERITY_GUARD_SHARED_STATE_DIR`, satu host/volume, flock) atau
+  `=postgres` (+ `DATABASE_URL`, migrasi 0010) — rate window, metrics, dan
+  lease tool berat (kedaluwarsa 300 dtk) dibagi antar-instance, hanya hash
+  tenant yang disimpan. Metering pay-per-call pilar tetap in-memory per
+  proses. Throughput CPU bersamaan tetap terbatas GIL Python (request
+  ringan tidak terblokir berkat threadpool, throughput reconcile bersamaan
+  tidak naik).
 
 ## Overlay MCP (Compliance, Lead Risk, Marketing, Swarm)
 
@@ -179,9 +185,19 @@ Compliance port 8040 dan Lead Risk 8050 **advisory-only**, Marketing 8060,
 Swarm 8070. Domain overlay adalah kalkulasi dari parameter, bukan ingest
 berkas dataset: tool menerima parameter tervalidasi (NPWP/rekening/nomor
 izin hanya last4), laporan tersimpan tenant-scoped untuk dibaca ulang dan
-briefing EvidenceGuard. Swarm: katalog 14 agen adalah registri allowlist
-deterministik, bukan agen otonom yang berjalan; state HITL/recovery/canary
-persisten tenant-scoped; swarm tidak membaca data pilar persisten.
+briefing EvidenceGuard: store berkas secara default, atau PostgreSQL di
+bawah RLS (migrasi 0010) bila `DATABASE_URL` terisi dan tenant adalah UUID
+terdaftar. Swarm: katalog 14 agen adalah registri allowlist deterministik,
+bukan agen otonom yang berjalan; state HITL/recovery/canary persisten
+tenant-scoped (berkas/PostgreSQL); 17 tool-nya ber-schema per-field;
+`detect_missing_domains` dapat menurunkan domain terkirim dari audit
+persisten pilar tenant. Batasan jujur: tabel domain ternormalisasi
+0006–0009 belum ditulis per-baris oleh server (laporan/state masuk tabel
+0010), benchmark tetap menerima rasio dari pemanggil (agregasi
+lintas-tenant tidak didukung domain), dan Gateway membaca audit PostgreSQL
+sebagai ringkasan `PARTIAL_PG_SUMMARY` (metrik yang tidak disimpan tabel
+ringkasan dinyatakan hilang, bukan nol) dengan deteksi overlap periode/
+kunci insiden tanpa deduksi yang dikarang.
 
 ## Deploy (Docker)
 

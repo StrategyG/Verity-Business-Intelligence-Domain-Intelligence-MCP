@@ -2,9 +2,11 @@
 
 Domain overlay adalah kalkulasi deterministik dari parameter, bukan ingest
 berkas dataset: tool menerima parameter tervalidasi, hasil laporan disimpan
-tenant-scoped (FilePillarStore namespace per pilar) agar bisa dibaca ulang
-dan briefing diverifikasi. Input PII mentah (NPWP/nomor rekening/nomor izin
-penuh) tidak diterima di schema — hanya last4 + penanda keberadaan.
+tenant-scoped agar bisa dibaca ulang dan briefing diverifikasi: store berkas
+(FilePillarStore namespace per pilar) secara default, atau PostgreSQL di
+bawah RLS (migrasi 0010, ``PostgresOverlayStore``) bila ``DATABASE_URL``
+terisi. Input PII mentah (NPWP/nomor rekening/nomor izin penuh) tidak
+diterima di schema — hanya last4 + penanda keberadaan.
 """
 from __future__ import annotations
 
@@ -122,16 +124,25 @@ def serialize(obj: Any) -> Any:
     return obj
 
 
+def overlay_store(namespace: str, environ=None):
+    """Store overlay: PostgreSQL RLS bila DATABASE_URL ada, selain itu berkas."""
+    from verity.db.overlay_store import PostgresOverlayStore
+
+    pg_store = PostgresOverlayStore.from_env(namespace, environ=environ)
+    if pg_store is not None:
+        return pg_store
+    return FilePillarStore(namespace, (), environ=environ)
+
+
 class OverlayReportService:
     """Basis service overlay: authenticator + store laporan tenant-scoped."""
 
     namespace = "overlay"
     report_id_field = "audit_run_id"
 
-    def __init__(self, authenticator, store: FilePillarStore | None = None,
-                 environ=None):
+    def __init__(self, authenticator, store=None, environ=None):
         self.auth = authenticator
-        self.store = store or FilePillarStore(self.namespace, (), environ=environ)
+        self.store = store or overlay_store(self.namespace, environ=environ)
 
     def save_report(self, tenant_id: str, payload: dict) -> dict:
         run_id = payload[self.report_id_field]
