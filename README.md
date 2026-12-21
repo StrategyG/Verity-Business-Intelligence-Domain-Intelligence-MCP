@@ -1,4 +1,4 @@
-# Verity Business Intelligence — Domain Intelligence MCP Ecosystem (`v0.9.0`)
+# Verity Business Intelligence — Domain Intelligence MCP Ecosystem (`v0.10.0`)
 
 Ekosistem Tri-Pilar **Model Context Protocol (MCP)** deterministik + **Unified Executive Briefing Gateway** berbasis Python 3.11+ & PostgreSQL 16 (`PERMISSIVE` RLS + `WITH CHECK` + `NOBYPASSRLS` + `security_invoker = true`).
 
@@ -6,10 +6,10 @@ Ekosistem Tri-Pilar **Model Context Protocol (MCP)** deterministik + **Unified E
 
 | Komponen | Paket | Versi | Migrasi SQL | Cakupan Utama |
 | :--- | :--- | :--- | :--- | :--- |
-| **MCP #1 — Marketplace** | `src/verity/` | `v0.9.0` | `0001`, `0002` | Audit profit, settlement Shopee ID, fee cap, HPP, 20 Golden Cases (`TC-01`–`TC-20`), Gate G3 1.000 order |
-| **MCP #2 — Finance** | `src/verity_finance/` | `v0.9.0` | `0003` | Rekonsiliasi kas bank/QRIS/AP/AR, 4 FastMCP tools, append-only `finance_findings`, 15 FTC (`FTC-01`–`FTC-15`) |
-| **MCP #3 — Inventory** | `src/verity_inventory/` | `v0.9.0` | `0004` | Kartu stok, RTO >T+3, klaim kurir, BOM explosion, UoM, In-Transit, Dead Stock & Stockout, 15 ITC (`ITC-01`–`ITC-15`) |
-| **Executive Gateway** | `src/verity_gateway/` | `v0.9.0` | `0005` | MCP modern read-only (FastMCP streamable-http/stdio, port 8030), briefing lintas pilar dari audit persisten, EvidenceGuard, 10 GTC (`GTC-01`–`GTC-10`) |
+| **MCP #1 — Marketplace** | `src/verity/` | `v0.10.0` | `0001`, `0002` | Audit profit, settlement Shopee ID, fee cap, HPP, 20 Golden Cases (`TC-01`–`TC-20`), Gate G3 1.000 order |
+| **MCP #2 — Finance** | `src/verity_finance/` | `v0.10.0` | `0003` | Rekonsiliasi kas bank/QRIS/AP/AR, 4 FastMCP tools, append-only `finance_findings`, 15 FTC (`FTC-01`–`FTC-15`) |
+| **MCP #3 — Inventory** | `src/verity_inventory/` | `v0.10.0` | `0004` | Kartu stok, RTO >T+3, klaim kurir, BOM explosion, UoM, In-Transit, Dead Stock & Stockout, 15 ITC (`ITC-01`–`ITC-15`) |
+| **Executive Gateway** | `src/verity_gateway/` | `v0.10.0` | `0005` | MCP modern read-only (FastMCP streamable-http/stdio, port 8030), briefing lintas pilar dari audit persisten, EvidenceGuard, 10 GTC (`GTC-01`–`GTC-10`) |
 
 Versi di tabel adalah **versi paket terpadu** (satu sumber kebenaran:
 `verity.__version__`, dibaca `pyproject.toml` sebagai versi dinamis dan
@@ -161,7 +161,7 @@ Marketplace, Finance, Inventory, dan Gateway berbagi guard produksi yang sama
   menyatakan `status`/`pillar`/`version`; `GET /metrics` wajib auth dan
   mengembalikan counter ringkas (request/error/auth-rejected/rate-limited/
   concurrency-rejected/tool calls) tanpa data tenant.
-- **`serverInfo.version`** menampilkan versi Verity (0.9.0), bukan versi
+- **`serverInfo.version`** menampilkan versi Verity (0.10.0), bukan versi
   library MCP.
 - Batasan jujur: state rate limit/semaphore/metrics in-memory per proses;
   deployment multi-instance membutuhkan store bersama. Throughput CPU
@@ -180,7 +180,7 @@ kredensial contoh yang bisa dipakai, dan server menolak start tanpa key:
 ```bash
 export VERITY_API_KEYS_JSON='{"tenant-saya":"<api_key_entropi_tinggi>"}'
 docker compose up -d --build          # tiga pilar MCP + Gateway
-curl http://127.0.0.1:8000/healthz    # {"status":"ok","pillar":"marketplace","version":"0.9.0"}
+curl http://127.0.0.1:8000/healthz    # {"status":"ok","pillar":"marketplace","version":"0.10.0"}
 # endpoint MCP: http://127.0.0.1:8000/mcp (header Authorization: Bearer <key>)
 ```
 

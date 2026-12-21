@@ -190,9 +190,9 @@ class TestServerInfoVersion(unittest.TestCase):
                 mk_finance(build_finance(environ=env)),
                 mk_inventory(build_inventory(environ=env)),
             ]
-        self.assertEqual(VERITY_VERSION, "0.9.0")
+        self.assertEqual(VERITY_VERSION, __import__("verity").__version__)
         for mcp in servers:
-            self.assertEqual(mcp._mcp_server.version, "0.9.0")
+            self.assertEqual(mcp._mcp_server.version, VERITY_VERSION)
             self.assertNotEqual(mcp._mcp_server.version, "1.30.0")
 
 
