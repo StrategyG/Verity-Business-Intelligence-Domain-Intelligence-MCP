@@ -1,4 +1,4 @@
-# Verity Business Intelligence — Domain Intelligence MCP Ecosystem (`v0.8.0`)
+# Verity Business Intelligence — Domain Intelligence MCP Ecosystem (`v0.9.0`)
 
 Ekosistem Tri-Pilar **Model Context Protocol (MCP)** deterministik + **Unified Executive Briefing Gateway v0.2** berbasis Python 3.11+ & PostgreSQL 16 (`PERMISSIVE` RLS + `WITH CHECK` + `NOBYPASSRLS` + `security_invoker = true`).
 
@@ -23,10 +23,10 @@ python3 scripts/check_zero_float.py
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-## Marketplace MCP — P0 lokal (branch `p0-marketplace`)
+## Marketplace MCP — hardening P0 (v0.9.0)
 
-Pilar Marketplace saja yang diperbaiki pada tahap ini; Finance/Inventory/Gateway
-belum berubah. Kontraknya:
+Pilar Marketplace saja yang diperbaiki pada rilis ini (PR #1, ter-merge ke
+`main`); Finance/Inventory/Gateway belum berubah. Kontraknya:
 
 - Transport resmi `streamable-http` (selain `stdio`; `sse` dipertahankan),
   bind default `127.0.0.1`.
