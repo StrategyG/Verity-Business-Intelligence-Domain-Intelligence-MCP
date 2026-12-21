@@ -5,10 +5,12 @@ dicatat di berkas ini. Versi di sini adalah versi paket terpadu, satu sumber
 kebenaran di `verity.__version__` (dibaca `pyproject.toml` sebagai versi
 dinamis); angka komponen historis adalah penanda rilis lama.
 
-## Belum dirilis
+## v2.1.0 — 2026-12-22
 
-- Dot-OS + Reverse-MCP overlay v2.1 (branch `feat/dot-os-reverse-mcp`,
-  tanpa bump versi): satu server MCP baru port 8080 (9 tool kemampuan
+Sembilan server MCP: Dot-OS + Reverse-MCP (PR #14) di atas perbaikan
+produksi PR #12 + #13.
+
+- Dot-OS + Reverse-MCP overlay (PR #14): satu server MCP baru port 8080 (9 tool kemampuan
   baru: peta kemampuan, what-if briefing baseline eksplisit, trigger
   Reverse-MCP + HITL fencing sekali pakai persisten, verifikasi HMAC,
   trust B2B hash-only, registry sertifikasi atestasi mandiri) dengan
