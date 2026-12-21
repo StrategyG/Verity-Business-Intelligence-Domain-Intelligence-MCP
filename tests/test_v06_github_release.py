@@ -6,6 +6,7 @@ from pathlib import Path
 
 from verity.ai_narrator.prompt_templates import build_executive_narrative_prompt, validate_or_fallback
 from verity.api.auth import ApiKeyAuthenticator
+from verity.mcp_server.local_store import FileAuditStore
 from verity.mcp_server.server import VerityMcpService
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -47,28 +48,33 @@ class TestV06GitHubRelease(unittest.TestCase):
         self.assertNotIn("40.000.000", text_fb)
 
     def test_tc37_mcp_async_reconcile_and_dynamic_ad_spend_wiring(self):
-        auth = ApiKeyAuthenticator(static_key_map={"key_v06": "11111111-1111-1111-1111-111111111111"})
-        svc = VerityMcpService(authenticator=auth)
-        svc.ingest_marketplace_report("key_v06", "shopee_id", "orders", (GOLDEN_DIR / "golden_orders.csv").read_bytes())
-        svc.ingest_marketplace_report("key_v06", "shopee_id", "settlements", (GOLDEN_DIR / "golden_settlements.csv").read_bytes())
-        svc.ingest_marketplace_report("key_v06", "shopee_id", "sku_cogs", (GOLDEN_DIR / "golden_sku_cogs.csv").read_bytes())
+        import tempfile
 
-        rec = asyncio.run(
-            svc.reconcile_settlement_and_fees_async(
-                api_key="key_v06",
-                audit_period_start="2026-01-01",
-                audit_period_end="2026-01-31",
-                rounding_tolerance_idr=100,
+        tenant = "11111111-1111-1111-1111-111111111111"
+        auth = ApiKeyAuthenticator(static_key_map={"key_v06": tenant})
+        self.assertEqual(auth.authenticate_headers({"X-API-Key": "key_v06"}), tenant)
+        with tempfile.TemporaryDirectory() as tmp:
+            svc = VerityMcpService(authenticator=auth, store=FileAuditStore(tmp))
+            svc.ingest_marketplace_report(tenant, "shopee_id", "orders", (GOLDEN_DIR / "golden_orders.csv").read_bytes(), "golden_orders.csv", "2026-01-01", "2026-01-31")
+            svc.ingest_marketplace_report(tenant, "shopee_id", "settlements", (GOLDEN_DIR / "golden_settlements.csv").read_bytes(), "golden_settlements.csv", "2026-01-01", "2026-01-31")
+            svc.ingest_marketplace_report(tenant, "shopee_id", "sku_cogs", (GOLDEN_DIR / "golden_sku_cogs.csv").read_bytes(), "golden_sku_cogs.csv", "2026-01-01", "2026-01-31")
+
+            rec = asyncio.run(
+                svc.reconcile_settlement_and_fees_async(
+                    tenant,
+                    audit_period_start="2026-01-01",
+                    audit_period_end="2026-01-31",
+                    rounding_tolerance_idr=100,
+                )
             )
-        )
-        run_id = rec["audit_run_id"]
-        self.assertEqual(rec["matched_orders_count"], 2)
+            run_id = rec["audit_run_id"]
+            self.assertEqual(rec["matched_orders_count"], 2)
 
-        pnl_base = svc.calculate_sku_profit_and_margin("key_v06", run_id, store_ad_spend_idr="0.00")
-        pnl_ads = svc.calculate_sku_profit_and_margin("key_v06", run_id, store_ad_spend_idr="50000.00")
-        self.assertEqual(pnl_base["summary_pnl"]["ad_spend_idr"], "0.00")
-        self.assertEqual(pnl_ads["summary_pnl"]["ad_spend_idr"], "50000.00")
-        self.assertNotEqual(pnl_base["summary_pnl"]["net_profit_idr"], pnl_ads["summary_pnl"]["net_profit_idr"])
+            pnl_base = svc.calculate_sku_profit_and_margin(tenant, run_id, store_ad_spend_idr="0.00")
+            pnl_ads = svc.calculate_sku_profit_and_margin(tenant, run_id, store_ad_spend_idr="50000.00")
+            self.assertEqual(pnl_base["summary_pnl"]["ad_spend_idr"], "0.00")
+            self.assertEqual(pnl_ads["summary_pnl"]["ad_spend_idr"], "50000.00")
+            self.assertNotEqual(pnl_base["summary_pnl"]["net_profit_idr"], pnl_ads["summary_pnl"]["net_profit_idr"])
 
 
 if __name__ == "__main__":

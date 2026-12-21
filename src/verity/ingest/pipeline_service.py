@@ -41,6 +41,45 @@ def run_end_to_end_report_audit(
     p_orders = parse_report_in_memory(orders_bytes, tenant_id, "orders", schema_path, filename=orders_filename)
     p_settlements = parse_report_in_memory(settlements_bytes, tenant_id, "settlements", schema_path, filename=settlements_filename)
     p_cogs = parse_report_in_memory(sku_cogs_bytes, tenant_id, "sku_cogs", schema_path, filename=cogs_filename)
+    return audit_from_parsed_reports(
+        tenant_id=tenant_id,
+        p_orders=p_orders,
+        p_settlements=p_settlements,
+        p_cogs=p_cogs,
+        audit_period_end=audit_period_end,
+        store_ad_spend_idr=store_ad_spend_idr,
+        rounding_tolerance_idr=rounding_tolerance_idr,
+        include_quarantined=include_quarantined,
+        fee_rules_path=fee_rules_path,
+        fee_rules=fee_rules,
+        orders_filename=orders_filename,
+        settlements_filename=settlements_filename,
+        cogs_filename=cogs_filename,
+        include_domain_objects=include_domain_objects,
+    )
+
+
+def audit_from_parsed_reports(
+    tenant_id: str,
+    p_orders: dict,
+    p_settlements: dict,
+    p_cogs: dict,
+    audit_period_end: date,
+    store_ad_spend_idr: Decimal = ZERO,
+    rounding_tolerance_idr: Decimal = Decimal("100.00"),
+    include_quarantined: bool = False,
+    fee_rules_path: str | Path = DEFAULT_FEE_RULES_PATH,
+    fee_rules: list[FeeRule] | None = None,
+    orders_filename: str = "orders.csv",
+    settlements_filename: str = "settlements.csv",
+    cogs_filename: str = "sku_cogs.csv",
+    include_domain_objects: bool = False,
+) -> dict[str, Any]:
+    """Audit dari baris canonical hasil parse (sudah terscrub PII).
+
+    Dipakai jalur persistensi lokal agar file mentah tidak perlu disimpan:
+    baris yang sama menghasilkan audit yang sama sesudah restart.
+    """
 
     order_objs = [
         OrderLine(

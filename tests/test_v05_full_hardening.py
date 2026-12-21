@@ -8,7 +8,7 @@ import openpyxl
 
 from verity.api.auth import ApiKeyAuthenticator, UnauthorizedTenantError
 from verity.db import repositories
-from verity.db.repositories import InMemoryAuditStore
+from verity.mcp_server.local_store import FileAuditStore
 from verity.domain.decimal_math import parse_flexible_date, parse_flexible_datetime
 from verity.domain.fee_rule_loader import load_fee_rules_from_yaml
 from verity.domain.models import FindingCategory, OrderLine, SettlementRecord, SkuCogs
@@ -175,36 +175,43 @@ class TestV05FullHardening(unittest.TestCase):
         self.assertIn("INSERT INTO audit_logs", repositories.APPEND_AUDIT_LOG_SQL)
 
     def test_tc33_mcp_server_strict_api_key_auth_and_cross_tenant_isolation(self):
+        # P0: tenant berasal dari header auth, bukan argumen tool.
+        import tempfile
+
         auth = ApiKeyAuthenticator(static_key_map={KEY_A: TENANT_A, KEY_B: TENANT_B})
-        svc = VerityMcpService(authenticator=auth, store=InMemoryAuditStore())
+        with tempfile.TemporaryDirectory() as tmp:
+            svc = VerityMcpService(authenticator=auth, store=FileAuditStore(tmp))
 
-        # Unauthorized key blocked immediately
-        with self.assertRaises(UnauthorizedTenantError):
-            svc.ingest_marketplace_report("wrong_key", "shopee_id", "orders", b"x")
+            # Unauthorized key blocked immediately (header auth)
+            with self.assertRaises(UnauthorizedTenantError):
+                auth.authenticate_headers({"X-API-Key": "wrong_key"})
+            tenant_a = auth.authenticate_headers({"Authorization": f"Bearer {KEY_A}"})
+            tenant_b = auth.authenticate_headers({"X-API-Key": KEY_B})
+            self.assertEqual((tenant_a, tenant_b), (TENANT_A, TENANT_B))
 
-        # Full authenticated 4-tool chain for Tenant A
-        r1 = svc.ingest_marketplace_report(KEY_A, "shopee_id", "orders", (DATA_DIR / "golden_orders.csv").read_bytes(), DEFAULT_SCHEMA_PATH)
-        r2 = svc.ingest_marketplace_report(KEY_A, "shopee_id", "settlements", (DATA_DIR / "golden_settlements.csv").read_bytes(), DEFAULT_SCHEMA_PATH)
-        r3 = svc.ingest_marketplace_report(KEY_A, "shopee_id", "sku_cogs", (DATA_DIR / "golden_sku_cogs.csv").read_bytes(), DEFAULT_SCHEMA_PATH)
-        self.assertEqual(r1["tenant_id"], TENANT_A)
-        self.assertEqual(r2["status"], "INGESTED")
-        self.assertEqual(r3["status"], "INGESTED")
+            # Full authenticated 4-tool chain for Tenant A
+            r1 = svc.ingest_marketplace_report(tenant_a, "shopee_id", "orders", (DATA_DIR / "golden_orders.csv").read_bytes(), "golden_orders.csv", "2026-01-01", "2026-01-31")
+            r2 = svc.ingest_marketplace_report(tenant_a, "shopee_id", "settlements", (DATA_DIR / "golden_settlements.csv").read_bytes(), "golden_settlements.csv", "2026-01-01", "2026-01-31")
+            r3 = svc.ingest_marketplace_report(tenant_a, "shopee_id", "sku_cogs", (DATA_DIR / "golden_sku_cogs.csv").read_bytes(), "golden_sku_cogs.csv", "2026-01-01", "2026-01-31")
+            self.assertEqual(r1["tenant_id"], TENANT_A)
+            self.assertEqual(r2["status"], "INGESTED")
+            self.assertEqual(r3["status"], "INGESTED")
 
-        rec = svc.reconcile_settlement_and_fees(KEY_A, "2026-01-01", "2026-01-31", "10000", DEFAULT_SCHEMA_PATH, DEFAULT_FEE_RULES_PATH)
-        run_id = rec["audit_run_id"]
-        self.assertEqual(rec["total_leakage_idr"], "16000.00")
+            rec = svc.reconcile_settlement_and_fees(tenant_a, "2026-01-01", "2026-01-31", store_ad_spend_idr="10000")
+            run_id = rec["audit_run_id"]
+            self.assertEqual(rec["total_leakage_idr"], "16000.00")
 
-        pnl = svc.calculate_sku_profit_and_margin(KEY_A, run_id)
-        self.assertEqual(pnl["summary_pnl"]["omzet_idr"], "380000.00")
+            pnl = svc.calculate_sku_profit_and_margin(tenant_a, run_id)
+            self.assertEqual(pnl["summary_pnl"]["omzet_idr"], "380000.00")
 
-        rep = svc.generate_audit_leakage_report(KEY_A, run_id, "csv_dispute")
-        self.assertEqual(len(rep["evidence_bundle_hash"]), 64)
+            rep = svc.generate_audit_leakage_report(tenant_a, run_id, "csv_dispute")
+            self.assertEqual(len(rep["evidence_bundle_hash"]), 64)
 
-        # Tenant B with valid key_B CANNOT access Tenant A's audit_run_id
-        with self.assertRaises(UnauthorizedTenantError):
-            svc.generate_audit_leakage_report(KEY_B, run_id, "csv_dispute")
-        with self.assertRaises(UnauthorizedTenantError):
-            svc.calculate_sku_profit_and_margin(KEY_B, run_id)
+            # Tenant B CANNOT access Tenant A's audit_run_id
+            with self.assertRaises(UnauthorizedTenantError):
+                svc.generate_audit_leakage_report(tenant_b, run_id, "csv_dispute")
+            with self.assertRaises(UnauthorizedTenantError):
+                svc.calculate_sku_profit_and_margin(tenant_b, run_id)
 
     def test_tc34_web_ui_v05_headers_and_xlsx_support(self):
         html = (BASE_DIR / "src/verity/api/web_ui.html").read_text(encoding="utf-8")

@@ -26,3 +26,6 @@ raw_uploads/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Persistensi lokal Marketplace MCP (data tenant, jangan commit)
+.verity_data/
