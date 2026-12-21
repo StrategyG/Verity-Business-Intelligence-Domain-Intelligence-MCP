@@ -25,8 +25,10 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 
 ## Marketplace MCP — hardening P0 (v0.9.0)
 
-Pilar Marketplace saja yang diperbaiki pada rilis ini (PR #1, ter-merge ke
-`main`); Finance/Inventory/Gateway belum berubah. Kontraknya:
+Pilar Marketplace diperbaiki pada rilis v0.9.0 (PR #1); Finance dan
+Inventory menyusul disamakan ke kontrak P0 yang sama (branch
+`feat/finance-inventory-p0-contract`); Gateway belum berubah. Kontrak
+Marketplace:
 
 - Transport resmi `streamable-http` (selain `stdio`; `sse` dipertahankan),
   bind default `127.0.0.1`.
@@ -76,3 +78,29 @@ HTTPS publik atau tunnel yang menjangkau server ini plus skema auth yang
 diterima ChatGPT, dan persetujuan eksplisit user untuk mengeksposnya. Sampai
 itu disediakan dan disetujui, jangan klaim plugin bisa menjalankan audit.
 Jangan mengekspos bind lokal ini ke internet apa adanya.
+
+## Finance + Inventory MCP — kontrak P0 yang sama
+
+Kedua pilar memakai kontrak yang sama dengan Marketplace: transport
+`streamable-http` + `stdio` (bind default `127.0.0.1`), tenant dari header
+`Authorization: Bearer`/`X-API-Key` atau env `VERITY_STDIO_API_KEY`
+(authenticator `VERITY_API_KEYS_JSON` yang sama, tanpa fallback dev),
+schema tool tanpa `api_key`/`file_uri`/`raw_account_no` (Finance hanya
+`account_last4` opsional), ingest `file_content_base64` + `filename`
+csv/xlsx maks 10 MiB, persistensi file lokal tenant-scoped tahan restart
+di namespace `finance/` dan `inventory/` bawah `VERITY_DATA_DIR`,
+ingest ulang idempotent (`DUPLICATE_SKIPPED`; file berbeda untuk
+report/source type yang sama menggantikan dataset sebelumnya), kerja
+sinkron di threadpool, serta `completeness`/`provenance` jujur di hasil
+reconcile. Metering pay-per-call + hard cap tetap berlaku (state
+metering in-memory per proses).
+
+```bash
+export VERITY_API_KEYS_JSON='{"tenant-saya":"<api_key_entropi_tinggi>"}'
+PYTHONPATH=src .venv/bin/python -m verity_finance.mcp_server.server \
+  --transport streamable-http --host 127.0.0.1 --port 8010
+PYTHONPATH=src .venv/bin/python -m verity_inventory.mcp_server.server \
+  --transport streamable-http --host 127.0.0.1 --port 8020
+# console script setara: verity-finance-mcp / verity-inventory-mcp
+# env port/host per pilar: VERITY_FINANCE_MCP_PORT / VERITY_INVENTORY_MCP_PORT
+```
