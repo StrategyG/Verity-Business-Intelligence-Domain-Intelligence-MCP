@@ -256,7 +256,8 @@ class HeaderAuthMiddleware:
 
 
 def run_pillar_server(*, description: str, env_prefix: str, default_port: int,
-                      build_service, create_server, argv=None) -> None:
+                      build_service, create_server, argv=None,
+                      pillar: str | None = None) -> None:
     """Entrypoint bersama: argumen transport/host/port + gerbang kredensial."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument(
@@ -290,11 +291,333 @@ def run_pillar_server(*, description: str, env_prefix: str, default_port: int,
         expected = os.getenv("VERITY_STDIO_TENANT_ID")
         if expected and expected != tenant_id:
             raise SystemExit("ERR_CONFIG: VERITY_STDIO_TENANT_ID tidak cocok dengan VERITY_STDIO_API_KEY.")
-        create_server(service, host=args.host, port=args.port).run(transport="stdio")
+        guard = ProductionGuard(pillar or env_prefix.lower(),
+                                HardeningConfig.from_env(env_prefix))
+        create_server(service, host=args.host, port=args.port,
+                      guard=guard).run(transport="stdio")
         return
 
     import uvicorn
 
-    mcp = create_server(service, host=args.host, port=args.port)
+    guard = ProductionGuard(pillar or env_prefix.lower(),
+                            HardeningConfig.from_env(env_prefix))
+    mcp = create_server(service, host=args.host, port=args.port, guard=guard)
     app = mcp.streamable_http_app() if args.transport == "streamable-http" else mcp.sse_app()
-    uvicorn.run(HeaderAuthMiddleware(app, service.auth), host=args.host, port=args.port)
+    uvicorn.run(ProductionMiddleware(app, service.auth, guard.pillar, guard),
+                host=args.host, port=args.port)
+
+
+# --- keras produksi: rate limit, konkurensi, observability -------------------
+# Default wajar pilot: 120 request HTTP/menit/tenant dan maks 2 tool berat
+# bersamaan/tenant. Nilai 0 menonaktifkan batas terkait (keputusan operator).
+# Override per pilar: <PREFIX>_RATE_LIMIT_PER_MINUTE /
+# <PREFIX>_MAX_CONCURRENT_HEAVY_TOOLS mengalahkan env generik VERITY_*.
+import logging
+import sys
+import time
+from collections import deque
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+
+from verity import __version__ as VERITY_VERSION
+
+DEFAULT_RATE_LIMIT_PER_MINUTE = 120
+DEFAULT_MAX_CONCURRENT_HEAVY_TOOLS = 2
+
+
+def tenant_hash(tenant_id: str) -> str:
+    """Hash tenant untuk log/metrics; tenant_id mentah tidak pernah dilog."""
+    return hashlib.sha256(str(tenant_id).encode("utf-8")).hexdigest()[:16]
+
+
+class RateLimitExceededError(ValueError):
+    """ERR_RATE_LIMITED: batas request per tenant terlampaui."""
+
+    def __init__(self, retry_after_seconds: int):
+        super().__init__(
+            "ERR_RATE_LIMITED: batas request per menit untuk tenant ini "
+            f"terlampaui; coba lagi dalam {retry_after_seconds} detik."
+        )
+        self.retry_after_seconds = retry_after_seconds
+
+
+class ConcurrencyLimitExceededError(ValueError):
+    """ERR_CONCURRENCY_LIMIT: terlalu banyak tool berat bersamaan per tenant."""
+
+    def __init__(self, limit: int):
+        super().__init__(
+            f"ERR_CONCURRENCY_LIMIT: maks {limit} tool berat bersamaan per "
+            "tenant; tunggu panggilan berjalan selesai lalu coba lagi."
+        )
+        self.limit = limit
+
+
+def _env_int(env, names: tuple[str, ...], default: int) -> int:
+    for name in names:
+        raw = env.get(name)
+        if raw is None or str(raw).strip() == "":
+            continue
+        try:
+            value = int(str(raw).strip())
+        except ValueError as exc:
+            raise SystemExit(f"ERR_CONFIG: {name} harus bilangan bulat >= 0.") from exc
+        if value < 0:
+            raise SystemExit(f"ERR_CONFIG: {name} harus bilangan bulat >= 0.")
+        return value
+    return default
+
+
+class HardeningConfig:
+    def __init__(self, rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE,
+                 max_concurrent_heavy_tools: int = DEFAULT_MAX_CONCURRENT_HEAVY_TOOLS,
+                 structured_logging: bool = True):
+        self.rate_limit_per_minute = rate_limit_per_minute
+        self.max_concurrent_heavy_tools = max_concurrent_heavy_tools
+        self.structured_logging = structured_logging
+
+    @classmethod
+    def from_env(cls, env_prefix: str = "VERITY", environ=None) -> "HardeningConfig":
+        env = os.environ if environ is None else environ
+        rate = _env_int(env, (f"{env_prefix}_RATE_LIMIT_PER_MINUTE",
+                              "VERITY_RATE_LIMIT_PER_MINUTE"),
+                        DEFAULT_RATE_LIMIT_PER_MINUTE)
+        conc = _env_int(env, (f"{env_prefix}_MAX_CONCURRENT_HEAVY_TOOLS",
+                              "VERITY_MAX_CONCURRENT_HEAVY_TOOLS"),
+                        DEFAULT_MAX_CONCURRENT_HEAVY_TOOLS)
+        logging_raw = str(env.get("VERITY_STRUCTURED_LOGGING", "1")).strip().lower()
+        return cls(rate, conc, structured_logging=logging_raw not in ("0", "false", "no"))
+
+
+class ProductionGuard:
+    """Rate limit + semaphore tool berat + metrics + log JSON, per pilar.
+
+    State in-memory per proses (cukup untuk satu instance; multi-instance
+    butuh store bersama — dicatat sebagai batasan). Log hanya memuat
+    timestamp, pilar, tenant ter-hash, method/tool, status, durasi ms;
+    tidak pernah tenant_id mentah, API key, atau isi payload/PII.
+    """
+
+    def __init__(self, pillar: str, config: HardeningConfig | None = None,
+                 log_sink=None, clock=time.monotonic):
+        self.pillar = pillar
+        self.config = config or HardeningConfig()
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._windows: dict[str, deque] = {}
+        self._heavy_active: dict[str, int] = {}
+        self.metrics = {
+            "requests_total": 0, "errors_total": 0,
+            "auth_rejected_total": 0, "rate_limited_total": 0,
+            "concurrency_rejected_total": 0, "tool_calls_total": 0,
+            "tool_errors_total": 0, "request_duration_ms_total": 0,
+        }
+        self._log_sink = log_sink
+        self._logger = None
+        if log_sink is None and self.config.structured_logging:
+            logger = logging.getLogger(f"verity.mcp.{pillar}")
+            if not logger.handlers:
+                handler = logging.StreamHandler(sys.stderr)
+                handler.setFormatter(logging.Formatter("%(message)s"))
+                logger.addHandler(handler)
+            logger.setLevel(logging.INFO)
+            logger.propagate = False
+            self._logger = logger
+
+    # --- logging / metrics ---------------------------------------------------
+    def log_event(self, event: str, *, tenant_id: str | None = None,
+                  method: str | None = None, tool: str | None = None,
+                  status=None, duration_ms: float | None = None) -> None:
+        if not self.config.structured_logging and self._log_sink is None:
+            return
+        record = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "event": event, "pillar": self.pillar, "version": VERITY_VERSION,
+        }
+        if tenant_id:
+            record["tenant"] = tenant_hash(tenant_id)
+        if method:
+            record["method"] = method
+        if tool:
+            record["tool"] = tool
+        if status is not None:
+            record["status"] = status
+        if duration_ms is not None:
+            record["duration_ms"] = round(duration_ms, 3)
+        if self._log_sink is not None:
+            self._log_sink(record)
+        elif self._logger is not None:
+            self._logger.info(json.dumps(record, ensure_ascii=False, sort_keys=True))
+
+    def _bump(self, key: str, amount: int = 1) -> None:
+        with self._lock:
+            self.metrics[key] += amount
+
+    def metrics_snapshot(self) -> dict:
+        with self._lock:
+            snap = dict(self.metrics)
+            snap["heavy_active"] = sum(self._heavy_active.values())
+        snap.update({"pillar": self.pillar, "version": VERITY_VERSION,
+                     "rate_limit_per_minute": self.config.rate_limit_per_minute,
+                     "max_concurrent_heavy_tools": self.config.max_concurrent_heavy_tools})
+        return snap
+
+    # --- rate limit (sliding window 60 detik per tenant) ----------------------
+    def check_rate_limit(self, tenant_id: str) -> None:
+        limit = self.config.rate_limit_per_minute
+        if limit <= 0:
+            return
+        now = self._clock()
+        key = tenant_hash(tenant_id)
+        with self._lock:
+            window = self._windows.setdefault(key, deque())
+            while window and window[0] <= now - 60.0:
+                window.popleft()
+            if len(window) >= limit:
+                retry = max(1, int(window[0] + 60.0 - now) + 1)
+                self.metrics["rate_limited_total"] += 1
+                raise RateLimitExceededError(retry)
+            window.append(now)
+
+    # --- batas konkurensi tool berat per tenant -------------------------------
+    def _acquire_heavy(self, tenant_id: str) -> None:
+        limit = self.config.max_concurrent_heavy_tools
+        if limit <= 0:
+            return
+        key = tenant_hash(tenant_id)
+        with self._lock:
+            active = self._heavy_active.get(key, 0)
+            if active >= limit:
+                self.metrics["concurrency_rejected_total"] += 1
+                raise ConcurrencyLimitExceededError(limit)
+            self._heavy_active[key] = active + 1
+
+    def _release_heavy(self, tenant_id: str) -> None:
+        if self.config.max_concurrent_heavy_tools <= 0:
+            return
+        key = tenant_hash(tenant_id)
+        with self._lock:
+            active = self._heavy_active.get(key, 0)
+            if active <= 1:
+                self._heavy_active.pop(key, None)
+            else:
+                self._heavy_active[key] = active - 1
+
+    @asynccontextmanager
+    async def heavy_tool(self, tenant_id: str, tool: str):
+        """Jalankan satu tool berat di bawah semaphore + log + metrics."""
+        self._acquire_heavy(tenant_id)
+        self._bump("tool_calls_total")
+        started = time.perf_counter()
+        status = "ok"
+        try:
+            yield
+        except Exception:
+            status = "error"
+            self._bump("tool_errors_total")
+            raise
+        finally:
+            self._release_heavy(tenant_id)
+            self.log_event("tool_call", tenant_id=tenant_id, tool=tool,
+                           status=status,
+                           duration_ms=(time.perf_counter() - started) * 1000.0)
+
+    async def run_tool(self, tenant_id: str, tool: str, coro_factory):
+        async with self.heavy_tool(tenant_id, tool):
+            return await coro_factory()
+
+
+async def _send_json(send, status: int, payload: dict, extra_headers=()) -> None:
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = [(b"content-type", b"application/json"),
+               (b"content-length", str(len(body)).encode())]
+    headers.extend(extra_headers)
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    await send({"type": "http.response.body", "body": body})
+
+
+class ProductionMiddleware:
+    """Auth 401 -> rate limit 429 -> MCP, plus /healthz dan /metrics.
+
+    ``GET /healthz`` tanpa auth: hanya status hidup + pilar + versi.
+    ``GET /metrics`` wajib auth: counter ringkas, tanpa data tenant.
+    Request tanpa auth tetap 401; rate limit hanya untuk tenant terauth
+    dan tidak memblokir tenant lain.
+    """
+
+    def __init__(self, app, authenticator: ApiKeyAuthenticator,
+                 pillar: str, guard: ProductionGuard | None = None):
+        self.app = app
+        self.auth = authenticator
+        self.pillar = pillar
+        self.guard = guard or ProductionGuard(pillar)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        guard = self.guard
+        method = scope.get("method", "")
+        path = scope.get("path", "")
+        started = time.perf_counter()
+
+        if method == "GET" and path == "/healthz":
+            await _send_json(send, 200, {"status": "ok", "pillar": self.pillar,
+                                         "version": VERITY_VERSION})
+            guard.log_event("healthz", method=method, status=200,
+                            duration_ms=(time.perf_counter() - started) * 1000.0)
+            return
+
+        headers = {k.decode("latin-1"): v.decode("latin-1")
+                   for k, v in scope.get("headers", [])}
+        try:
+            tenant_id = await self.auth.authenticate_headers_async(headers)
+        except UnauthorizedTenantError as exc:
+            guard._bump("auth_rejected_total")
+            guard._bump("requests_total")
+            guard._bump("errors_total")
+            await _send_json(send, 401, {"jsonrpc": "2.0", "id": None, "error": {
+                "code": -32001, "message": str(exc)}})
+            guard.log_event("http_request", method=method, status=401,
+                            duration_ms=(time.perf_counter() - started) * 1000.0)
+            return
+
+        if method == "GET" and path == "/metrics":
+            await _send_json(send, 200, guard.metrics_snapshot())
+            guard.log_event("metrics", tenant_id=tenant_id, method=method, status=200,
+                            duration_ms=(time.perf_counter() - started) * 1000.0)
+            return
+
+        try:
+            guard.check_rate_limit(tenant_id)
+        except RateLimitExceededError as exc:
+            guard._bump("requests_total")
+            guard._bump("errors_total")
+            await _send_json(
+                send, 429,
+                {"jsonrpc": "2.0", "id": None, "error": {
+                    "code": -32029, "message": str(exc)}},
+                extra_headers=[(b"retry-after",
+                                str(exc.retry_after_seconds).encode())])
+            guard.log_event("http_request", tenant_id=tenant_id, method=method,
+                            status=429,
+                            duration_ms=(time.perf_counter() - started) * 1000.0)
+            return
+
+        status_holder = {"status": 0}
+
+        async def send_wrapper(message):
+            if message.get("type") == "http.response.start":
+                status_holder["status"] = message.get("status", 0)
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            duration_ms = (time.perf_counter() - started) * 1000.0
+            status = status_holder["status"] or 500
+            guard._bump("requests_total")
+            guard._bump("request_duration_ms_total", int(duration_ms))
+            if status >= 400:
+                guard._bump("errors_total")
+            guard.log_event("http_request", tenant_id=tenant_id, method=method,
+                            status=status, duration_ms=duration_ms)

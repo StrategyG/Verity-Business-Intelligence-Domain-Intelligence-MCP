@@ -104,3 +104,31 @@ PYTHONPATH=src .venv/bin/python -m verity_inventory.mcp_server.server \
 # console script setara: verity-finance-mcp / verity-inventory-mcp
 # env port/host per pilar: VERITY_FINANCE_MCP_PORT / VERITY_INVENTORY_MCP_PORT
 ```
+
+## Keras produksi MCP (ketiga pilar)
+
+Marketplace, Finance, dan Inventory berbagi guard produksi yang sama
+(`verity.mcp_server.p0_common.ProductionGuard` + `ProductionMiddleware`):
+
+- **Rate limit per tenant** (HTTP): sliding window 60 detik, default
+  `VERITY_RATE_LIMIT_PER_MINUTE=120`; melebihi batas → HTTP **429**
+  `ERR_RATE_LIMITED` + header `Retry-After`, tenant lain tidak terblokir,
+  request tanpa auth tetap 401. Nilai `0` menonaktifkan.
+- **Batas konkurensi tool berat per tenant**: default
+  `VERITY_MAX_CONCURRENT_HEAVY_TOOLS=2`; melebihi batas panggilan ditolak
+  jelas dengan `ERR_CONCURRENCY_LIMIT`, bukan antre tanpa batas. Nilai `0`
+  menonaktifkan. Override per pilar tersedia, mis.
+  `VERITY_FINANCE_MCP_RATE_LIMIT_PER_MINUTE`,
+  `VERITY_INVENTORY_MCP_MAX_CONCURRENT_HEAVY_TOOLS`.
+- **Observability**: log JSON lines ke stderr per request HTTP dan tool call
+  (timestamp, pilar, tenant ter-hash SHA-256 16 hex, method/tool, status,
+  durasi ms; tanpa tenant_id mentah, API key, payload, atau PII;
+  `VERITY_STRUCTURED_LOGGING=0` mematikan). `GET /healthz` tanpa auth hanya
+  menyatakan `status`/`pillar`/`version`; `GET /metrics` wajib auth dan
+  mengembalikan counter ringkas (request/error/auth-rejected/rate-limited/
+  concurrency-rejected/tool calls) tanpa data tenant.
+- **`serverInfo.version`** menampilkan versi Verity (0.9.0), bukan versi
+  library MCP.
+- Batasan jujur: state rate limit/semaphore/metrics in-memory per proses;
+  deployment multi-instance membutuhkan store bersama. Throughput CPU
+  bersamaan tetap terbatas GIL Python.

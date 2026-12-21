@@ -42,6 +42,9 @@ from pathlib import Path
 
 from verity.api.auth import ApiKeyAuthenticator, UnauthorizedTenantError
 from verity.mcp_server.p0_common import (
+    HardeningConfig,
+    ProductionGuard,
+    VERITY_VERSION,
     FilePillarStore,
     IngestLocks,
     decode_upload_base64,
@@ -531,14 +534,16 @@ def build_default_service(environ=None) -> VerityFinanceMcpService:
     return VerityFinanceMcpService(authenticator=authenticator, store=store)
 
 
-def create_server(service: VerityFinanceMcpService, host: str = "127.0.0.1", port: int = 8010):
+def create_server(service: VerityFinanceMcpService, host: str = "127.0.0.1", port: int = 8010, guard=None):
     try:
         from mcp.server.fastmcp import Context, FastMCP
     except ImportError as exc:
         raise RuntimeError("Package 'mcp' belum terpasang. Jalankan `pip install -e .` terlebih dahulu.") from exc
 
+    guard = guard or ProductionGuard("finance", HardeningConfig.from_env())
     mcp = FastMCP("verity-finance-mcp", host=host, port=port,
                   max_request_body_size=16 * 1024 * 1024)
+    mcp._mcp_server.version = VERITY_VERSION
 
     @mcp.tool()
     async def ingest_finance_statement(
@@ -561,7 +566,8 @@ def create_server(service: VerityFinanceMcpService, host: str = "127.0.0.1", por
                 bank_code=bank_code, account_last4=account_last4,
             )
 
-        return await asyncio.to_thread(_decode_and_ingest)
+        return await guard.run_tool(
+            tenant_id, "ingest_finance_statement", lambda: asyncio.to_thread(_decode_and_ingest))
 
     @mcp.tool()
     async def reconcile_cash_and_invoices(
@@ -573,16 +579,18 @@ def create_server(service: VerityFinanceMcpService, host: str = "127.0.0.1", por
     ) -> dict:
         """Rekonsiliasi kas bank vs settlement vs invoice AP/AR; gagal jelas bila mutasi bank belum diunggah."""
         tenant_id = await resolve_tenant(service.auth, ctx)
-        return await service.reconcile_cash_and_invoices_async(
+        return await guard.run_tool(
+            tenant_id, "reconcile_cash_and_invoices", lambda: service.reconcile_cash_and_invoices_async(
             tenant_id, audit_period_start, audit_period_end,
             settlement_grace_days=settlement_grace_days, mdr_tolerance_idr=mdr_tolerance_idr,
-        )
+        ))
 
     @mcp.tool()
     async def analyze_cashflow_and_anomalies(audit_run_id: str, ctx: Context) -> dict:
         """Analisis posisi kas, gap rekonsiliasi, risiko vendor, dan piutang overdue dari audit run."""
         tenant_id = await resolve_tenant(service.auth, ctx)
-        return await service.analyze_cashflow_and_anomalies_async(tenant_id, audit_run_id)
+        return await guard.run_tool(
+            tenant_id, "analyze_cashflow_and_anomalies", lambda: service.analyze_cashflow_and_anomalies_async(tenant_id, audit_run_id))
 
     @mcp.tool()
     async def generate_finance_audit_pack(
@@ -590,8 +598,9 @@ def create_server(service: VerityFinanceMcpService, host: str = "127.0.0.1", por
     ) -> dict:
         """Paket audit Finance: evidence hash, metrik terkunci, narasi terverifikasi, findings CSV."""
         tenant_id = await resolve_tenant(service.auth, ctx)
-        return await service.generate_finance_audit_pack_async(
-            tenant_id, audit_run_id, output_format=output_format)
+        return await guard.run_tool(
+            tenant_id, "generate_finance_audit_pack", lambda: service.generate_finance_audit_pack_async(
+            tenant_id, audit_run_id, output_format=output_format))
 
     return mcp
 
@@ -604,6 +613,7 @@ def main(argv=None) -> None:
         build_service=build_default_service,
         create_server=create_server,
         argv=argv,
+        pillar="finance",
     )
 
 

@@ -45,6 +45,9 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from verity.api.auth import ApiKeyAuthenticator, UnauthorizedTenantError
 from verity.mcp_server.p0_common import (
+    HardeningConfig,
+    ProductionGuard,
+    VERITY_VERSION,
     FilePillarStore,
     IngestLocks,
     decode_upload_base64,
@@ -578,14 +581,16 @@ def build_default_service(environ=None) -> InventoryMcpService:
     return InventoryMcpService(authenticator=authenticator, store=store)
 
 
-def create_server(service: InventoryMcpService, host: str = "127.0.0.1", port: int = 8020):
+def create_server(service: InventoryMcpService, host: str = "127.0.0.1", port: int = 8020, guard=None):
     try:
         from mcp.server.fastmcp import Context, FastMCP
     except ImportError as exc:
         raise RuntimeError("Package 'mcp' belum terpasang. Jalankan `pip install -e .` terlebih dahulu.") from exc
 
+    guard = guard or ProductionGuard("inventory", HardeningConfig.from_env())
     mcp = FastMCP("verity-inventory-mcp", host=host, port=port,
                   max_request_body_size=16 * 1024 * 1024)
+    mcp._mcp_server.version = VERITY_VERSION
 
     @mcp.tool()
     async def ingest_inventory_report(
@@ -607,7 +612,8 @@ def create_server(service: InventoryMcpService, host: str = "127.0.0.1", port: i
                 period_start, period_end,
             )
 
-        return await asyncio.to_thread(_decode_and_ingest)
+        return await guard.run_tool(
+            tenant_id, "ingest_inventory_report", lambda: asyncio.to_thread(_decode_and_ingest))
 
     @mcp.tool()
     async def reconcile_inventory_and_returns(
@@ -620,17 +626,19 @@ def create_server(service: InventoryMcpService, host: str = "127.0.0.1", port: i
     ) -> Dict[str, Any]:
         """Rekonsiliasi kartu stok, retur/RTO, dan opname; gagal jelas bila belum ada dataset."""
         tenant_id = await resolve_tenant(service.auth, ctx)
-        return await service.reconcile_inventory_and_returns_async(
+        return await guard.run_tool(
+            tenant_id, "reconcile_inventory_and_returns", lambda: service.reconcile_inventory_and_returns_async(
             tenant_id, audit_period_start, audit_period_end,
             rto_sla_days=rto_sla_days, dead_stock_days=dead_stock_days,
             stockout_cover_days=stockout_cover_days,
-        )
+        ))
 
     @mcp.tool()
     async def analyze_stock_health_and_claims(audit_run_id: str, ctx: Context) -> Dict[str, Any]:
         """Kesehatan stok, klaim logistik mendesak, dead stock, dan risiko stockout dari audit run."""
         tenant_id = await resolve_tenant(service.auth, ctx)
-        return await service.analyze_stock_health_and_claims_async(tenant_id, audit_run_id)
+        return await guard.run_tool(
+            tenant_id, "analyze_stock_health_and_claims", lambda: service.analyze_stock_health_and_claims_async(tenant_id, audit_run_id))
 
     @mcp.tool()
     async def generate_inventory_audit_pack(
@@ -638,8 +646,9 @@ def create_server(service: InventoryMcpService, host: str = "127.0.0.1", port: i
     ) -> Dict[str, Any]:
         """Paket audit Inventory: evidence hash, metrik terkunci, klaim/variance CSV, narasi terverifikasi."""
         tenant_id = await resolve_tenant(service.auth, ctx)
-        return await service.generate_inventory_audit_pack_async(
-            tenant_id, audit_run_id, output_format=output_format)
+        return await guard.run_tool(
+            tenant_id, "generate_inventory_audit_pack", lambda: service.generate_inventory_audit_pack_async(
+            tenant_id, audit_run_id, output_format=output_format))
 
     return mcp
 
@@ -656,6 +665,7 @@ def main(argv=None) -> None:
         build_service=build_default_service,
         create_server=create_server,
         argv=argv,
+        pillar="inventory",
     )
 
 
