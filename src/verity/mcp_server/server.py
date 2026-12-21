@@ -38,6 +38,12 @@ from verity.ingest.pipeline_service import (
     audit_from_parsed_reports,
 )
 from verity.mcp_server.local_store import REPORT_TYPES, FileAuditStore
+from verity.mcp_server.p0_common import (
+    HardeningConfig,
+    ProductionGuard,
+    ProductionMiddleware,
+    VERITY_VERSION,
+)
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 ALLOWED_EXTENSIONS = (".csv", ".xlsx")
@@ -479,12 +485,13 @@ async def _resolve_tenant(service: VerityMcpService, ctx, environ=None) -> str:
     return tenant_id
 
 
-def create_server(service: VerityMcpService, host: str = "127.0.0.1", port: int = 8000):
+def create_server(service: VerityMcpService, host: str = "127.0.0.1", port: int = 8000, guard=None):
     try:
         from mcp.server.fastmcp import Context, FastMCP
     except ImportError as exc:
         raise RuntimeError("Package 'mcp' belum terpasang. Jalankan `pip install -e .` terlebih dahulu.") from exc
 
+    guard = guard or ProductionGuard("marketplace", HardeningConfig.from_env())
     mcp = FastMCP(
         "verity-marketplace-mcp",
         host=host,
@@ -492,6 +499,7 @@ def create_server(service: VerityMcpService, host: str = "127.0.0.1", port: int 
         # base64 dari berkas 10 MiB ~13,4 MiB; batas bawaan 4 MiB terlalu kecil.
         max_request_body_size=16 * 1024 * 1024,
     )
+    mcp._mcp_server.version = VERITY_VERSION
 
     @mcp.tool()
     async def ingest_marketplace_report(
@@ -512,7 +520,8 @@ def create_server(service: VerityMcpService, host: str = "127.0.0.1", port: int 
                 tenant_id, marketplace, report_type, file_bytes, filename, period_start, period_end
             )
 
-        return await asyncio.to_thread(_decode_and_ingest)
+        return await guard.run_tool(
+            tenant_id, "ingest_marketplace_report", lambda: asyncio.to_thread(_decode_and_ingest))
 
     @mcp.tool()
     async def reconcile_settlement_and_fees(
@@ -524,11 +533,12 @@ def create_server(service: VerityMcpService, host: str = "127.0.0.1", port: int 
     ) -> dict:
         """Rekonsiliasi settlement+fee; gagal jelas bila dataset belum lengkap."""
         tenant_id = await _resolve_tenant(service, ctx)
-        return await service.reconcile_settlement_and_fees_async(
+        return await guard.run_tool(
+            tenant_id, "reconcile_settlement_and_fees", lambda: service.reconcile_settlement_and_fees_async(
             tenant_id, audit_period_start, audit_period_end,
             store_ad_spend_idr=store_ad_spend_idr,
             rounding_tolerance_idr=rounding_tolerance_idr,
-        )
+        ))
 
     @mcp.tool()
     async def calculate_sku_profit_and_margin(
@@ -539,11 +549,12 @@ def create_server(service: VerityMcpService, host: str = "127.0.0.1", port: int 
     ) -> dict:
         """P&L per SKU dari audit run; ad spend kosong = pakai nilai saat reconcile."""
         tenant_id = await _resolve_tenant(service, ctx)
-        return await service.calculate_sku_profit_and_margin_async(
+        return await guard.run_tool(
+            tenant_id, "calculate_sku_profit_and_margin", lambda: service.calculate_sku_profit_and_margin_async(
             tenant_id, audit_run_id,
             store_ad_spend_idr=store_ad_spend_idr,
             include_quarantined=include_quarantined,
-        )
+        ))
 
     @mcp.tool()
     async def generate_audit_leakage_report(
@@ -553,37 +564,10 @@ def create_server(service: VerityMcpService, host: str = "127.0.0.1", port: int 
     ) -> dict:
         """Laporan leakage + dispute CSV + provenance dari audit run persisten."""
         tenant_id = await _resolve_tenant(service, ctx)
-        return await service.generate_audit_leakage_report_async(tenant_id, audit_run_id, output_format)
+        return await guard.run_tool(
+            tenant_id, "generate_audit_leakage_report", lambda: service.generate_audit_leakage_report_async(tenant_id, audit_run_id, output_format))
 
     return mcp
-
-
-class _HeaderAuthMiddleware:
-    """Tolak request HTTP tanpa header auth valid sebelum masuk MCP (termasuk initialize/tools/list)."""
-
-    def __init__(self, app, service: VerityMcpService):
-        self.app = app
-        self.service = service
-
-    async def __call__(self, scope, receive, send):
-        if scope.get("type") == "http":
-            headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope.get("headers", [])}
-            try:
-                await self.service.auth.authenticate_headers_async(headers)
-            except UnauthorizedTenantError as exc:
-                body = (
-                    '{"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"'
-                    + str(exc).replace('"', "'")
-                    + '"}}'
-                ).encode("utf-8")
-                await send({
-                    "type": "http.response.start",
-                    "status": 401,
-                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
-                })
-                await send({"type": "http.response.body", "body": body})
-                return
-        await self.app(scope, receive, send)
 
 
 def main(argv=None) -> None:
@@ -614,14 +598,17 @@ def main(argv=None) -> None:
         expected = os.getenv("VERITY_STDIO_TENANT_ID")
         if expected and tenant_id and expected != tenant_id:
             raise SystemExit("ERR_CONFIG: VERITY_STDIO_TENANT_ID tidak cocok dengan VERITY_STDIO_API_KEY.")
-        create_server(service, host=args.host, port=args.port).run(transport="stdio")
+        guard = ProductionGuard("marketplace", HardeningConfig.from_env())
+        create_server(service, host=args.host, port=args.port, guard=guard).run(transport="stdio")
         return
 
     import uvicorn
 
-    mcp = create_server(service, host=args.host, port=args.port)
+    guard = ProductionGuard("marketplace", HardeningConfig.from_env())
+    mcp = create_server(service, host=args.host, port=args.port, guard=guard)
     app = mcp.streamable_http_app() if args.transport == "streamable-http" else mcp.sse_app()
-    uvicorn.run(_HeaderAuthMiddleware(app, service), host=args.host, port=args.port)
+    uvicorn.run(ProductionMiddleware(app, service.auth, "marketplace", guard),
+                host=args.host, port=args.port)
 
 
 if __name__ == "__main__":
