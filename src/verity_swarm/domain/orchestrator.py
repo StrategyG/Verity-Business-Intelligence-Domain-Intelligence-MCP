@@ -1,4 +1,4 @@
-"""Structured Message Envelope verity.agent.v1, 14-Agent Registry (35 Unique Tools), DAG & HITL Dispatcher."""
+"""Structured Message Envelope verity.agent.v1, 14-Agent Registry (44 Unique Tools), DAG & HITL Dispatcher."""
 from __future__ import annotations
 
 import uuid
@@ -28,7 +28,7 @@ class AgentSpec:
     read_only: bool = True
 
 
-# Exact 14-Agent Portfolio from Verity BI Master Blueprint v2.0 (35 unique tools, 44 least-privilege assignments)
+# Exact 14-Agent Portfolio from Verity BI Master Blueprint v2.0 (44 unique tools, 44 least-privilege assignments; klaim lama 35 tidak cocok hitungan katalog)
 AGENT_PORTFOLIO_V2: tuple[AgentSpec, ...] = (
     AgentSpec(1, "Verity-CEO-Orchestrator", "A: Orkestrasi", ("Gateway", "ALL"), ("get_business_pulse", "get_urgent_action_queue", "run_deterministic_what_if")),
     AgentSpec(2, "Verity-Workflow-Planner", "A: Orkestrasi", ("Engine#5", "Ingestion"), ("check_usage_quota", "verify_bundle_entitlement", "poll_zero_friction_drop")),

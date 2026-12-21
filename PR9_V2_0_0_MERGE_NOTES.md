@@ -6,7 +6,7 @@ Paket overlay ini dirancang **100% aditif** agar tidak menimpa peningkatan `v0.1
 - **Compliance & Penalty Guard — pustaka domain, calon MCP #4 (Advisory-Only), belum MCP server:** `src/verity_compliance/` + migrasi `0006` + `15 CTC`
 - **Lead & B2B Counterparty Risk — pustaka domain, calon MCP #5 (Advisory-Only), belum MCP server:** `src/verity_lead_risk/` + migrasi `0007` + `15 LTC`
 - **Marketing Profit & Ad-Spend Auditor — pustaka domain, calon MCP #6, belum MCP server:** `src/verity_marketing/` + migrasi `0009` + `15 M6TC`
-- **Swarm & Self-Healing — pustaka domain/platform (klaim 14 agen/35 tool adalah katalog domain, bukan tool MCP terdaftar):** `src/verity_swarm/` + migrasi `0008`–`0009` + `12 STC` + `8 V2TC`
+- **Swarm & Self-Healing — pustaka domain/platform (14 agen/44 tool unik katalog domain; kini MCP server nyata port 8070, katalog adalah registri allowlist bukan agen otonom):** `src/verity_swarm/` + migrasi `0008`–`0009` + `12 STC` + `8 V2TC`
 - **Skrip Operasional:** `scripts/check_zero_float_v20.py`, `scripts/backup_postgres.sh`, `scripts/restore_postgres.sh`
 
 ## Checklist Final Sebelum Merge PR #9
