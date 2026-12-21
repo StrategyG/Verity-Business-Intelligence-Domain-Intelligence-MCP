@@ -5,22 +5,39 @@ dicatat di berkas ini. Versi di sini adalah versi paket terpadu, satu sumber
 kebenaran di `verity.__version__` (dibaca `pyproject.toml` sebagai versi
 dinamis); angka komponen historis adalah penanda rilis lama.
 
-## Belum dirilis
+## v2.0.0 — 2026-12-21
 
-- Overlay domain enterprise (PR #9): pustaka domain Compliance, Lead Risk,
-  Marketing Auditor, dan Swarm/Self-Healing + migrasi `0006`–`0009` (RLS) +
-  skrip backup/restore/zero-float + 65 golden test. **Belum MCP server**:
-  belum ada transport/auth/tool terdaftar untuk keempatnya; versi paket
-  tetap 0.10.0 sampai keputusan rilis terpisah.
+Overlay enterprise menjadi MCP server nyata (PR #9 + #10): delapan server
+satu kontrak.
 
-## Belum dirilis
+### Domain overlay (PR #9)
+- Pustaka domain Compliance, Lead Risk, Marketing Auditor, dan
+  Swarm/Self-Healing + migrasi `0006`–`0009` (RLS) + skrip
+  backup/restore/zero-float + 65 golden test. Migrasi 0001–0009 terpasang
+  bersih di PostgreSQL 16.2 (49 tabel, 42 RLS + policy, 7 view).
 
-- Paket overlay menjadi MCP server nyata: Compliance (8040, advisory-only),
-  Lead Risk (8050, advisory-only), Marketing (8060), Swarm (8070) —
-  streamable-http + stdio, auth header authenticator bersama,
-  ProductionGuard, threadpool, laporan/state persisten tenant-scoped,
-  schema tanpa PII mentah (last4 saja). Katalog swarm adalah registri
-  allowlist, bukan agen otonom; swarm tidak membaca data pilar persisten.
+### MCP server nyata (PR #10)
+- Compliance (8040, advisory-only, 3 tool), Lead Risk (8050,
+  advisory-only, 3 tool), Marketing (8060, 3 tool), Swarm (8070, 17 tool)
+  — streamable-http + stdio, auth header authenticator bersama, 401
+  sebelum initialize, ProductionGuard, threadpool, console script,
+  `VERITY_PILLAR` + compose.
+- Tool kalkulasi parameter tervalidasi (Decimal string, float ditolak),
+  laporan/state persisten tenant-scoped, briefing EvidenceGuard, schema
+  tanpa PII mentah (last4 saja; nama entitas tidak disimpan mentah).
+- Koreksi klaim: katalog swarm 44 tool unik, bukan 35.
+
+### Verifikasi
+- pytest 187 passed 3 skipped; unittest 190 ran OK 3 skipped;
+  zero-float PASS; CI 3/3 di merge commit PR #9 dan #10; smoke
+  HTTP+stdio keempat server baru 401→200, tools/list 3/3/3/17.
+
+### Batasan yang diketahui
+- Katalog 14 agen adalah registri allowlist, bukan agen otonom berjalan;
+  swarm belum membaca data pilar persisten; migrasi PostgreSQL overlay
+  belum disambungkan ke server MCP.
+- Build image Docker NOT VERIFIED (daemon VM); backend ChatGPT menunggu
+  Restricted API key pemilik akun.
 
 ## v0.10.0 — 2026-12-21
 
