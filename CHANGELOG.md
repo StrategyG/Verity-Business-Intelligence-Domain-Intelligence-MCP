@@ -5,16 +5,59 @@ dicatat di berkas ini. Versi di sini adalah versi paket terpadu, satu sumber
 kebenaran di `verity.__version__` (dibaca `pyproject.toml` sebagai versi
 dinamis); angka komponen historis adalah penanda rilis lama.
 
-## Belum dirilis
+## v0.10.0 — 2026-12-21
 
+Empat komponen satu kontrak MCP modern + keras produksi + lisensi proprietary
+(PR #3–#7).
+
+### Kinerja (PR #3)
+- Kerja sinkron tool Marketplace dijalankan di threadpool; latensi request
+  ringan saat 5 reconcile bersamaan turun 3,529 → 0,012 detik. Throughput
+  CPU tetap terbatas GIL.
+
+### Finance + Inventory satu kontrak P0 (PR #4)
+- Ketiga pilar: streamable-http + stdio, auth header, schema bersih
+  (tanpa `api_key`/`file_uri`; `raw_account_no` Finance diganti
+  `account_last4` tervalidasi), ingest base64, persistensi tenant-scoped
+  tahan restart, idempotent, threadpool, completeness gate + provenance.
+  Fallback dev-key dihapus.
+
+### Keras produksi (PR #5)
+- Rate limit per tenant default 120/menit (env) → HTTP 429 + Retry-After;
+  tanpa auth tetap 401. Batas konkurensi tool berat default 2 per tenant.
+- Log JSON per request/tool (tenant ter-hash, tanpa key/PII/payload);
+  `GET /healthz` tanpa auth; `GET /metrics` wajib auth.
+- `serverInfo.version` menampilkan versi Verity yang benar.
+- Jalur PostgreSQL teruji lokal (PG 16, skema 0001–0005, RLS OK);
+  `sqlalchemy[asyncio]` memperbaiki server yang gagal start dengan
+  `DATABASE_URL`.
+
+### Lisensi, versioning, deploy (PR #6)
 - Lisensi proprietary StrategyG (file `LICENSE`); versioning satu sumber
-  (`verity.__version__`); artefak deploy Docker menjalankan MCP tiga pilar
-  via `VERITY_PILLAR` + healthcheck (REST lama via profile `rest`).
-- Executive Gateway menjadi MCP modern setara tiga pilar (FastMCP
-  streamable-http/stdio port 8030, auth header yang sama, ProductionGuard):
-  briefing read-only dari audit run persisten Marketplace/Finance/Inventory
-  tenant, status PARTIAL/EMPTY jujur per pilar dengan provenance; jalur
-  JSON-RPC manual lama dipertahankan sebagai legacy terdokumentasi.
+  (`verity.__version__`, dibaca `pyproject.toml` dynamic); artefak deploy
+  Docker menjalankan MCP via `VERITY_PILLAR` + healthcheck, non-root,
+  kredensial wajib operator (REST lama via profile `rest`).
+
+### Executive Gateway MCP modern (PR #7)
+- FastMCP streamable-http/stdio port 8030, auth header yang sama,
+  ProductionGuard: briefing read-only dari audit run persisten
+  Marketplace/Finance/Inventory tenant, status COMPLETE/PARTIAL/EMPTY jujur
+  per pilar dengan provenance, EvidenceGuard; jalur JSON-RPC manual lama
+  dipertahankan sebagai legacy terdokumentasi.
+
+### Verifikasi
+- Zero-float PASS; unittest 117 ran OK (3 skipped live PostgreSQL);
+  pytest 114 passed (3 skipped); CI 3/3 di setiap merge commit PR #3–#7.
+- Stress 10.000 orders + 10.000 settlements: reconcile 1,38 detik,
+  200 klien bersamaan 200/200, isolasi tenant dan PII terbukti.
+
+### Batasan yang diketahui
+- Build image Docker NOT VERIFIED (daemon tidak bisa start di VM
+  pengembangan); entrypoint + compose YAML + wheel terbukti.
+- State rate limit/semaphore/metrics in-memory per proses; throughput CPU
+  bersamaan terbatas GIL.
+- Gateway membaca store file lokal; audit khusus PostgreSQL belum dibaca.
+- Backend ChatGPT menunggu Restricted API key pemilik akun.
 
 ## v0.9.0 — 2026-12-21
 
