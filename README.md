@@ -22,3 +22,57 @@ Ekosistem Tri-Pilar **Model Context Protocol (MCP)** deterministik + **Unified E
 python3 scripts/check_zero_float.py
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
+
+## Marketplace MCP — P0 lokal (branch `p0-marketplace`)
+
+Pilar Marketplace saja yang diperbaiki pada tahap ini; Finance/Inventory/Gateway
+belum berubah. Kontraknya:
+
+- Transport resmi `streamable-http` (selain `stdio`; `sse` dipertahankan),
+  bind default `127.0.0.1`.
+- Tidak ada `api_key`/`file_uri` di argumen tool. Tenant dari header
+  `Authorization: Bearer <key>` atau `X-API-Key` (HTTP), atau env
+  `VERITY_STDIO_API_KEY` (stdio). Tanpa auth valid semua request ditolak;
+  tidak ada fallback demo/dev.
+- Ingest `file_content_base64` + `filename` (`.csv`/`.xlsx`, maks 10 MiB
+  terdekode) untuk `orders`/`settlements`/`sku_cogs`, dengan periode tercatat.
+- Persistensi lokal tenant-scoped di `VERITY_DATA_DIR` (default `.verity_data/`,
+  gitignored, izin 0700/0600): baris canonical hasil parse yang sudah terscrub
+  PII (bukan file mentah; nomor resi dikosongkan), hash idempotency, dan audit
+  run — tahan restart. API key tidak disimpan. Batasnya: data bisnis canonical
+  tetap sensitif; retensi/penghapusan tanggung jawab operator.
+- Reconcile punya completeness gate (dataset kurang/kosong = error menyebut
+  datasetnya), mengekspos `store_ad_spend_idr`, dan menyertakan
+  `completeness_status`, `provenance` (hash/baris/filename/periode tiap dataset
+  + rule version), serta `profit_definition` (net settlement vs contribution
+  profit; bukan operating profit). `rows_quarantined`/`schema_warnings`
+  bernilai `null` + status unknown karena parser belum melacaknya.
+
+Jalankan lokal (ganti key dengan key entropi tinggi milik sendiri, jangan commit):
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+export VERITY_API_KEYS_JSON='{"tenant-saya":"<api_key_entropi_tinggi>"}'
+export VERITY_DATA_DIR=.verity_data
+PYTHONPATH=src .venv/bin/python -m verity.mcp_server.server \
+  --transport streamable-http --host 127.0.0.1 --port 8000
+# endpoint MCP: http://127.0.0.1:8000/mcp  (header Authorization: Bearer <key>)
+```
+
+Stdio lokal:
+
+```bash
+export VERITY_API_KEYS_JSON='{"tenant-saya":"<api_key_entropi_tinggi>"}'
+export VERITY_STDIO_API_KEY='<api_key_entropi_tinggi>'
+export VERITY_STDIO_TENANT_ID='tenant-saya'
+PYTHONPATH=src .venv/bin/python -m verity.mcp_server.server --transport stdio
+```
+
+### Registrasi ke ChatGPT: BLOCKED
+
+Plugin ChatGPT "Verity Business Intelligence" saat ini **skill-only dan belum
+terhubung ke backend ini**. Mendaftarkan custom MCP di ChatGPT membutuhkan URL
+HTTPS publik atau tunnel yang menjangkau server ini plus skema auth yang
+diterima ChatGPT, dan persetujuan eksplisit user untuk mengeksposnya. Sampai
+itu disediakan dan disetujui, jangan klaim plugin bisa menjalankan audit.
+Jangan mengekspos bind lokal ini ke internet apa adanya.
