@@ -1,1 +1,1 @@
-"""Verity Unified Executive Briefing MCP Gateway v0.2."""
+"""Verity Unified Executive Briefing MCP Gateway."""

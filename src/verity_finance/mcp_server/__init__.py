@@ -1,1 +1,1 @@
-"""Verity Finance MCP v0.1."""
+"""Verity Finance MCP."""

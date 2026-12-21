@@ -141,7 +141,8 @@ class TestExecutiveBriefingGatewayV02(unittest.TestCase):
         svc = build_test_service()
         headers = {"Authorization": f"Bearer {TOKEN_B}"}
         init_res = svc.handle_jsonrpc_request(headers, {"jsonrpc": "2.0", "id": 1, "method": "initialize"})
-        self.assertEqual(init_res["result"]["serverInfo"]["version"], "0.2.0")
+        from verity import __version__ as _v
+        self.assertEqual(init_res["result"]["serverInfo"]["version"], _v)
 
         list_res = svc.handle_jsonrpc_request(headers, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tool_names = [t["name"] for t in list_res["result"]["tools"]]

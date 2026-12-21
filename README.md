@@ -1,18 +1,25 @@
 # Verity Business Intelligence — Domain Intelligence MCP Ecosystem (`v0.9.0`)
 
-Ekosistem Tri-Pilar **Model Context Protocol (MCP)** deterministik + **Unified Executive Briefing Gateway v0.2** berbasis Python 3.11+ & PostgreSQL 16 (`PERMISSIVE` RLS + `WITH CHECK` + `NOBYPASSRLS` + `security_invoker = true`).
+Ekosistem Tri-Pilar **Model Context Protocol (MCP)** deterministik + **Unified Executive Briefing Gateway** berbasis Python 3.11+ & PostgreSQL 16 (`PERMISSIVE` RLS + `WITH CHECK` + `NOBYPASSRLS` + `security_invoker = true`).
 
 ## Arsitektur Tri-Pilar + Executive Gateway
 
 | Komponen | Paket | Versi | Migrasi SQL | Cakupan Utama |
 | :--- | :--- | :--- | :--- | :--- |
-| **MCP #1 — Marketplace** | `src/verity/` | `v0.6.1` | `0001`, `0002` | Audit profit, settlement Shopee ID, fee cap, HPP, 20 Golden Cases (`TC-01`–`TC-20`), Gate G3 1.000 order |
-| **MCP #2 — Finance** | `src/verity_finance/` | `v0.2.0` | `0003` | Rekonsiliasi kas bank/QRIS/AP/AR, 4 FastMCP tools, append-only `finance_findings`, 15 FTC (`FTC-01`–`FTC-15`) |
-| **MCP #3 — Inventory** | `src/verity_inventory/` | `v0.1.0` | `0004` | Kartu stok, RTO >T+3, klaim kurir, BOM explosion, UoM, In-Transit, Dead Stock & Stockout, 15 ITC (`ITC-01`–`ITC-15`) |
-| **Executive Gateway** | `src/verity_gateway/` | `v0.2.0` | `0005` | Single-door read-only JSON-RPC 2.0 (`POST /mcp`), HTTP-header auth, deduplikasi lintas-domain, `v_executive_business_pulse`, 10 GTC (`GTC-01`–`GTC-10`) |
+| **MCP #1 — Marketplace** | `src/verity/` | `v0.9.0` | `0001`, `0002` | Audit profit, settlement Shopee ID, fee cap, HPP, 20 Golden Cases (`TC-01`–`TC-20`), Gate G3 1.000 order |
+| **MCP #2 — Finance** | `src/verity_finance/` | `v0.9.0` | `0003` | Rekonsiliasi kas bank/QRIS/AP/AR, 4 FastMCP tools, append-only `finance_findings`, 15 FTC (`FTC-01`–`FTC-15`) |
+| **MCP #3 — Inventory** | `src/verity_inventory/` | `v0.9.0` | `0004` | Kartu stok, RTO >T+3, klaim kurir, BOM explosion, UoM, In-Transit, Dead Stock & Stockout, 15 ITC (`ITC-01`–`ITC-15`) |
+| **Executive Gateway** | `src/verity_gateway/` | `v0.9.0` | `0005` | Single-door read-only JSON-RPC 2.0 (`POST /mcp`), HTTP-header auth, deduplikasi lintas-domain, `v_executive_business_pulse`, 10 GTC (`GTC-01`–`GTC-10`) |
+
+Versi di tabel adalah **versi paket terpadu** (satu sumber kebenaran:
+`verity.__version__`, dibaca `pyproject.toml` sebagai versi dinamis dan
+dipakai `serverInfo` ketiga pilar serta `__version__` tiap paket komponen).
+Angka komponen historis (Marketplace v0.6.1, Finance v0.2.0, Inventory
+v0.1.0, Gateway v0.2.0) adalah penanda rilis lama per komponen, bukan versi
+yang dilaporkan server saat ini.
 
 ## Standar Keamanan & Deterministik
-- **Zero-Float Arithmetic**: `scripts/check_zero_float.py` memverifikasi 27 berkas domain/core lintas MCP #1–#3 & Gateway v0.2 (0 pelanggaran `float`).
+- **Zero-Float Arithmetic**: `scripts/check_zero_float.py` memverifikasi 27 berkas domain/core lintas MCP #1–#3 & Gateway (0 pelanggaran `float`).
 - **Live PostgreSQL 16 RLS**: 3 suite uji penetrasi lintas-tenant (`test_live_postgres_rls.py`, `test_live_postgres_finance_rls.py`, `test_live_postgres_inventory_and_gateway_rls.py`).
 - **UU PDP No. 27/2022**: Pembersihan PII secara in-memory sebelum penyimpanan.
 - **EvidenceGuardV2 & Shared Engine #5**: Kunci metrik deterministik SHA-256 anti-halusinasi + metering pay-per-call hard cap.
@@ -132,3 +139,32 @@ Marketplace, Finance, dan Inventory berbagi guard produksi yang sama
 - Batasan jujur: state rate limit/semaphore/metrics in-memory per proses;
   deployment multi-instance membutuhkan store bersama. Throughput CPU
   bersamaan tetap terbatas GIL Python.
+
+## Deploy (Docker)
+
+Satu image menjalankan satu pilar MCP per container; pilar dipilih lewat
+`VERITY_PILLAR` (`marketplace` port 8000, `finance` 8010, `inventory` 8020).
+Container berjalan sebagai user non-root, data persisten di volume `/data`,
+healthcheck ke `GET /healthz`. Kredensial wajib diisi operator — tidak ada
+kredensial contoh yang bisa dipakai, dan server menolak start tanpa key:
+
+```bash
+export VERITY_API_KEYS_JSON='{"tenant-saya":"<api_key_entropi_tinggi>"}'
+docker compose up -d --build          # tiga pilar MCP
+curl http://127.0.0.1:8000/healthz    # {"status":"ok","pillar":"marketplace","version":"0.9.0"}
+# endpoint MCP: http://127.0.0.1:8000/mcp (header Authorization: Bearer <key>)
+```
+
+Port host di-bind ke `127.0.0.1` saja; jangan ekspos ke internet apa adanya —
+gunakan reverse proxy HTTPS atau tunnel dengan auth di depannya. PostgreSQL
+opsional: `docker compose --profile postgres up -d` dengan
+`POSTGRES_PASSWORD` diisi operator, lalu set `DATABASE_URL` untuk pilar yang
+memakai jalur PostgreSQL. REST API lama (bukan MCP) tetap didukung eksplisit
+lewat profile terpisah: `docker compose --profile rest up api`
+(atau `VERITY_PILLAR=rest` pada image yang sama); default deploy adalah MCP.
+
+## Lisensi
+
+Proprietary — semua hak dilindungi StrategyG. Penggunaan, penyalinan,
+modifikasi, atau distribusi, komersial maupun nonkomersial, dilarang tanpa
+izin tertulis. Lihat [LICENSE](LICENSE).

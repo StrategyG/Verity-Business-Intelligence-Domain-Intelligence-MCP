@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
+from verity import __version__ as VERITY_VERSION
 from verity_gateway.core.auth_context import UnauthorizedGatewayError
 from verity_gateway.core.guard_and_meter import HardCapExceededError
 from verity_gateway.transport.mcp_gateway import ExecutiveGatewayService
@@ -14,13 +15,13 @@ class ToolCallRequest(BaseModel):
 def create_gateway_app(service: ExecutiveGatewayService) -> FastAPI:
     app = FastAPI(
         title="Verity Unified Executive Briefing MCP Gateway",
-        version="0.2.0",
+        version=VERITY_VERSION,
         description="Remote MCP Streamable HTTP (JSON-RPC 2.0) Gateway — Header Auth Only",
     )
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "version": "0.2.0", "protocol": "mcp-jsonrpc-2.0", "auth": "http-header-only"}
+        return {"status": "ok", "version": VERITY_VERSION, "protocol": "mcp-jsonrpc-2.0", "auth": "http-header-only"}
 
     @app.post("/mcp")
     async def mcp_jsonrpc_endpoint(request: Request):

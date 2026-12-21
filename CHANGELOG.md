@@ -1,9 +1,15 @@
 # Changelog
 
 Semua perubahan penting Verity Business Intelligence — Domain Intelligence MCP
-dicatat di berkas ini. Versi di sini adalah versi paket terpadu
-(`pyproject.toml`); versi komponen (Marketplace, Finance, Inventory, Gateway)
-berdiri sendiri dan tidak ikut naik kecuali disebut.
+dicatat di berkas ini. Versi di sini adalah versi paket terpadu, satu sumber
+kebenaran di `verity.__version__` (dibaca `pyproject.toml` sebagai versi
+dinamis); angka komponen historis adalah penanda rilis lama.
+
+## Belum dirilis
+
+- Lisensi proprietary StrategyG (file `LICENSE`); versioning satu sumber
+  (`verity.__version__`); artefak deploy Docker menjalankan MCP tiga pilar
+  via `VERITY_PILLAR` + healthcheck (REST lama via profile `rest`).
 
 ## v0.9.0 — 2026-12-21
 
