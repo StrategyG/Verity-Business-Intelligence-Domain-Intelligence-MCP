@@ -24,6 +24,7 @@ from verity.mcp_server.p0_common import (
     HardeningConfig, ProductionGuard, VERITY_VERSION, resolve_tenant,
     run_pillar_server,
 )
+from verity_compliance.core.decimal_math import mask_last_4, salted_hash
 from verity_compliance.domain.auditor import (
     ComplianceAuditor, ComplianceAuditReport, ComplianceFinding,
     ProductListingCheck, StoreSlaSnapshot, TaxWithholdingItem,
@@ -49,6 +50,7 @@ class ComplianceService(OverlayReportService):
             estimated_penalty_exposure=dec(
                 s.get("estimated_penalty_exposure", "0"), "estimated_penalty_exposure"),
         ) for s in item_list(sla_snapshots, "sla_snapshots")]
+        raw_listings = item_list(listings, "listings")
         checks = [ProductListingCheck(
             sku_code=req_str(i.get("sku_code"), "sku_code", 64),
             title=opt_str(i.get("title"), "title", 500),
@@ -64,7 +66,7 @@ class ComplianceService(OverlayReportService):
                                          "renewal_in_progress"),
             estimated_takedown_exposure=dec(
                 i.get("estimated_takedown_exposure", "0"), "estimated_takedown_exposure"),
-        ) for i in item_list(listings, "listings")]
+        ) for i in raw_listings]
         taxes = [TaxWithholdingItem(
             invoice_ref=req_str(t.get("invoice_ref"), "invoice_ref", 64),
             counterparty_npwp=synthetic_id(last4(t.get("counterparty_npwp_last4"),
@@ -84,7 +86,45 @@ class ComplianceService(OverlayReportService):
         payload["stateless_calculation"] = True
         payload["input_counts"] = {"sla_snapshots": len(snapshots),
                                    "listings": len(checks), "tax_items": len(taxes)}
-        return self.save_report(tenant_id, payload)
+        normalized = {
+            "as_of_date": parse_date(as_of_date, "as_of_date").isoformat(),
+            "sla_snapshots": [{
+                "store_code": x.store_code, "seller_tier": x.seller_tier,
+                "lsr_pct": str(x.lsr_pct), "nfr_pct": str(x.nfr_pct),
+                "quarterly_penalty_points": x.quarterly_penalty_points,
+                "estimated_penalty_exposure": str(x.estimated_penalty_exposure),
+            } for x in snapshots],
+            "listings": [{
+                "sku_code": x.sku_code,
+                "channel": (req_str(raw.get("channel"), "channel", 32)
+                            if raw.get("channel") else None),
+                "permit_type": x.permit_type,
+                "permit_number_masked": (
+                    mask_last_4(x.permit_number or "",
+                                prefix=x.permit_type or "PERMIT")
+                    if x.permit_number else None),
+                "permit_expiry_date": (x.permit_expiry_date.isoformat()
+                                       if x.permit_expiry_date else None),
+                "is_active_listing": x.is_active_listing,
+            } for x, raw in zip(checks, raw_listings)],
+            "tax_items": [{
+                "invoice_ref": x.invoice_ref,
+                "counterparty_npwp_masked": (
+                    mask_last_4(x.counterparty_npwp or "", prefix="NPWP")
+                    if x.counterparty_npwp else None),
+                # NPWP penuh tidak pernah diterima; hash dari identifier
+                # termasking agar baris tetap dapat dicocokkan tanpa PII.
+                "counterparty_hash": salted_hash(
+                    mask_last_4(x.counterparty_npwp or "", prefix="NPWP")),
+                "gross_amount": str(x.gross_amount),
+                "expected_tax": str(ComplianceAuditor.expected_tax(x)),
+                "withheld_tax": str(x.withheld_tax),
+                "has_bupot_evidence": x.has_bupot_evidence,
+                "tax_scheme": x.tax_scheme,
+                "has_suket_umkm": x.has_suket_umkm,
+            } for x in taxes],
+        }
+        return self.save_report(tenant_id, payload, normalized=normalized)
 
     def render_briefing(self, tenant_id: str, audit_run_id: str,
                         candidate_narrative: str) -> dict:

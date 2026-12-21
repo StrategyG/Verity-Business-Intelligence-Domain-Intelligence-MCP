@@ -17,11 +17,27 @@ dinamis); angka komponen historis adalah penanda rilis lama.
   dari audit persisten pilar tenant. ProductionGuard mendukung backend
   state bersama opsional (`VERITY_GUARD_STATE_BACKEND=file|postgres`) untuk
   rate limit/metrics/lease tool berat antar-instance.
+- Perbaikan sisa: metering pay-per-call Finance/Inventory/Gateway
+  mendukung backend bersama opsional
+  (`VERITY_METERING_STATE_BACKEND=file|postgres`, migrasi 0011; hard cap
+  dalam transaksi increment, hanya hash tenant). Baris ternormalisasi
+  overlay ditulis ke tabel domain 0006–0009 dalam transaksi laporan yang
+  sama dan idempotent (Compliance findings/SLA/listing/pajak, Lead Risk
+  aplikasi/mutasi/scorecard, Marketing ad-spend + run/findings bila
+  periode audit diberikan, Swarm HITL/recovery/schema-drift dari state);
+  skema diperbaiki migrasi 0011 (kunci idempotensi, channel/SLA listing
+  nullable, referensi recovery unik per tenant, tabel snapshot SLA).
+  Baca-ubah-tulis state swarm terserialisasi antar-proses (advisory lock
+  PostgreSQL / flock berkas). OpenCode asli 1.19.6 teruji connect stdio
+  ke server Marketplace + kontrol negatif key salah ditolak (tools/call
+  lewat klien belum; substitusi {env:...} OpenCode tekstual sehingga
+  VERITY_API_KEYS_JSON harus di-escape di config OpenCode).
 - Tetap NOT VERIFIED/BLOCKED: backend ChatGPT menunggu Restricted API key
   pemilik akun; build image Docker (daemon tidak tersedia di VM
-  pengembangan); metering pay-per-call tetap in-memory per proses;
-  throughput CPU bersamaan terbatas GIL; tabel domain ternormalisasi
-  0006–0009 belum ditulis per-baris server (laporan/state di tabel 0010).
+  pengembangan); throughput CPU bersamaan terbatas GIL; tabel domain
+  tanpa data input server tidak ditulis (katalog/bundle/watcher/
+  rule-pack global/policy/rule version/run agen); tools/call Gemini
+  butuh login model.
 
 ## v2.0.0 — 2026-12-21
 

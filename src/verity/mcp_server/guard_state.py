@@ -13,8 +13,8 @@ multi-instance, operator dapat memilih backend bersama:
   metrics increment atomik, lease tool berat dengan kedaluwarsa.
 
 Hanya hash tenant yang disimpan — bukan tenant_id mentah, API key, atau
-payload. Metering pay-per-call pilar (Finance/Inventory/Gateway) TIDAK
-dibagi backend ini; state-nya tetap per proses (dinyatakan jujur di README).
+payload. Metering pay-per-call punya backend bersama sendiri
+(``verity.mcp_server.metering_state``).
 """
 from __future__ import annotations
 

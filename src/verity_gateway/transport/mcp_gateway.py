@@ -20,9 +20,13 @@ from typing import Any, Optional
 
 from verity import __version__ as VERITY_VERSION
 from verity.api.auth import ApiKeyAuthenticator, UnauthorizedTenantError
+from verity.mcp_server.metering_state import (
+    SharedHardCapExceededError, metering_state_from_env,
+)
 from verity.mcp_server.p0_common import FilePillarStore, require_tenant
 from verity_gateway.core.guard_and_meter import (
     EvidenceGuardV2,
+    HardCapExceededError,
     PostGenerationValidationError,
     UsageMeter,
 )
@@ -90,6 +94,12 @@ class ExecutiveGatewayService:
         self._pulse_store = FilePillarStore(
             "gateway", (), data_dir=gateway_dir or self.reader.data_dir, environ=env)
         self._meters = usage_meters if usage_meters is not None else {}
+        # Backend metering bersama opsional; dict meter injeksi lama tetap
+        # dihormati per tenant bila ada. Tanpa keduanya, metering Gateway
+        # tetap opsional (tidak menagih) seperti sebelumnya.
+        self._metering_backend = (
+            metering_state_from_env("gateway", environ=env)
+            if usage_meters is None else None)
         self.business_name = (
             business_name or env.get("VERITY_GATEWAY_BUSINESS_NAME")
             or "Tenant Verity")
@@ -98,6 +108,15 @@ class ExecutiveGatewayService:
         meter = self._meters.get(tenant_id)
         if meter is not None:
             meter.consume_call(1)
+            return
+        if self._metering_backend is not None:
+            from datetime import datetime, timezone
+
+            month = datetime.now(timezone.utc).strftime("%Y-%m")
+            try:
+                self._metering_backend.consume(tenant_id, month, 1)
+            except SharedHardCapExceededError as exc:
+                raise HardCapExceededError(str(exc)) from exc
 
     def _state(self, tenant_id: str, period_month: Optional[str] = None):
         if period_month is not None and not _PERIOD_MONTH_RE.match(str(period_month)):

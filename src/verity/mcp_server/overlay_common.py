@@ -144,9 +144,16 @@ class OverlayReportService:
         self.auth = authenticator
         self.store = store or overlay_store(self.namespace, environ=environ)
 
-    def save_report(self, tenant_id: str, payload: dict) -> dict:
+    def save_report(self, tenant_id: str, payload: dict,
+                    normalized: dict | None = None) -> dict:
         run_id = payload[self.report_id_field]
-        self.store.save_run(tenant_id, payload, run_id=run_id)
+        import inspect
+
+        if "normalized" in inspect.signature(self.store.save_run).parameters:
+            self.store.save_run(tenant_id, payload, run_id=run_id,
+                                normalized=normalized)
+        else:  # store injeksi lama tanpa argumen normalized
+            self.store.save_run(tenant_id, payload, run_id=run_id)
         return payload
 
     def get_report(self, tenant_id: str, report_id: str) -> dict:

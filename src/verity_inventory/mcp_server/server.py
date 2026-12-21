@@ -28,8 +28,10 @@ Kontrak P0:
   diserialisasi per (tenant, report_type).
 - Completeness/provenance jujur di hasil reconcile; reconcile tanpa
   dataset apa pun gagal jelas (completeness gate).
-- Metering pay-per-call + hard cap tetap berlaku (state metering
-  in-memory per proses; reset saat restart — dicatat sebagai batasan).
+- Metering pay-per-call + hard cap tetap berlaku; default in-memory per
+  proses, atau backend bersama opsional
+  ``VERITY_METERING_STATE_BACKEND=file|postgres`` agar dibagi
+  antar-instance dan tahan restart.
 """
 
 import asyncio
@@ -58,7 +60,10 @@ from verity.mcp_server.p0_common import (
 )
 from verity_inventory.core.decimal_math import pct_ratio, to_decimal
 from verity_inventory.core.evidence_guard import InventoryEvidenceGuardV2
-from verity_inventory.core.usage_metering import InventoryUsageMeter
+from verity.mcp_server.metering_state import metering_state_from_env
+from verity_inventory.core.usage_metering import (
+    InventoryUsageMeter, SharedInventoryUsageMeter,
+)
 from verity_inventory.domain.models import (
     BomComponent,
     ChannelStockSnapshot,
@@ -180,9 +185,15 @@ class InventoryMcpService:
         meter: InventoryUsageMeter | None = None,
         store: FilePillarStore | None = None,
         data_dir: str | Path | None = None,
+        environ=None,
     ) -> None:
         self.auth = authenticator if authenticator is not None else ApiKeyAuthenticator()
-        self.meter = meter or InventoryUsageMeter()
+        if meter is not None:
+            self.meter = meter
+        else:
+            backend = metering_state_from_env("inventory", environ=environ)
+            self.meter = (SharedInventoryUsageMeter(backend)
+                          if backend is not None else InventoryUsageMeter())
         self.store = store if store is not None else FilePillarStore(
             "inventory", REPORT_TYPES, data_dir=data_dir
         )
@@ -578,7 +589,7 @@ def build_default_service(environ=None) -> InventoryMcpService:
     authenticator = ApiKeyAuthenticator.from_env(environ=env)
     data_dir = env.get("VERITY_INVENTORY_DATA_DIR") or env.get("VERITY_DATA_DIR")
     store = FilePillarStore("inventory", REPORT_TYPES, data_dir=data_dir, environ=env)
-    return InventoryMcpService(authenticator=authenticator, store=store)
+    return InventoryMcpService(authenticator=authenticator, store=store, environ=env)
 
 
 def create_server(service: InventoryMcpService, host: str = "127.0.0.1", port: int = 8020, guard=None):

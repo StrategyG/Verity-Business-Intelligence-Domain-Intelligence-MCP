@@ -26,7 +26,7 @@ class TenantUsageLedger:
 
 
 class InventoryUsageMeter:
-    """In-memory deterministic Engine #5 metering aligned with Verity Core."""
+    """Engine #5 metering; default in-memory, backend bersama opsional."""
 
     def __init__(self) -> None:
         self._ledgers: Dict[str, TenantUsageLedger] = {}
@@ -62,3 +62,50 @@ class InventoryUsageMeter:
         ledger.billable_calls = projected_billable
         ledger.accrued_cost_idr = projected_cost
         return ledger
+
+
+class SharedInventoryUsageMeter:
+    """Adapter InventoryUsageMeter di atas backend metering bersama.
+
+    Antarmuka sama (``register_tenant``/``record_call``) tetapi state
+    dibagi antar-instance dan tahan restart. Bulan tagihan adalah bulan
+    berjalan UTC — hard cap bulanan sesuai namanya.
+    """
+
+    def __init__(self, backend) -> None:
+        self._backend = backend
+
+    @staticmethod
+    def _billing_month() -> str:
+        from datetime import datetime, timezone
+
+        return datetime.now(timezone.utc).strftime("%Y-%m")
+
+    @staticmethod
+    def _ledger(tenant_id: str, snap) -> TenantUsageLedger:
+        return TenantUsageLedger(
+            tenant_id=tenant_id, free_quota=snap.free_quota_calls,
+            rate_per_call_idr=snap.price_per_call_idr,
+            hard_cap_idr=snap.hard_cap_idr, calls_used=snap.calls_used,
+            billable_calls=snap.billable_calls,
+            accrued_cost_idr=snap.accrued_cost_idr)
+
+    def register_tenant(self, tenant_id: str, free_quota: int = 500,
+                        rate_per_call_idr: Decimal = Decimal("250.00"),
+                        hard_cap_idr: Decimal = Decimal("500000.00")) -> TenantUsageLedger:
+        snap = self._backend.register(
+            tenant_id, self._billing_month(), free_quota=free_quota,
+            price_per_call_idr=round_idr(rate_per_call_idr),
+            hard_cap_idr=round_idr(hard_cap_idr))
+        return self._ledger(tenant_id, snap)
+
+    def record_call(self, tenant_id: str, units: int = 1) -> TenantUsageLedger:
+        if units <= 0:
+            raise ValueError("units must be positive")
+        from verity.mcp_server.metering_state import SharedHardCapExceededError
+
+        try:
+            snap = self._backend.consume(tenant_id, self._billing_month(), units)
+        except SharedHardCapExceededError as exc:
+            raise HardCapExceededError(str(exc)) from exc
+        return self._ledger(tenant_id, snap)
