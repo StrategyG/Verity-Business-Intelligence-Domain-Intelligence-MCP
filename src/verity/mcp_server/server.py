@@ -8,12 +8,20 @@ Kontrak P0:
 - Ingest menerima ``file_content_base64`` + ``filename`` (csv/xlsx, maks
   10 MiB terdekode), bukan path lokal server.
 - Persistensi lokal tenant-scoped di ``VERITY_DATA_DIR`` (lihat local_store).
+- Kerja CPU/IO sinkron tool (parse ingest, core reconcile, baca run) berjalan
+  di threadpool via ``asyncio.to_thread`` agar event loop tidak terblokir dan
+  request ringan/auth tetap responsif selama reconcile berat. Thread-safety:
+  FileAuditStore menulis atomik di bawah lock dan snapshot uploads dibaca di
+  bawah lock yang sama; authenticator statis read-only sesudah konstruksi;
+  service tidak menyimpan state mutable bersama selain store/auth dan lock
+  ingest per (tenant, report_type).
 """
 import argparse
 import asyncio
 import base64
 import binascii
 import os
+import threading
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -89,6 +97,20 @@ class VerityMcpService:
         self.auth = authenticator if authenticator is not None else ApiKeyAuthenticator()
         self.store = store if store is not None else FileAuditStore(data_dir)
         self.pg_repo = pg_repo
+        # Serialisasi ingest per (tenant, report_type) saja: cek duplikat +
+        # parse + simpan harus atomik terhadap ingest sejenis yang bersamaan,
+        # tanpa memblokir tenant/report_type lain.
+        self._ingest_locks: dict[tuple[str, str], threading.Lock] = {}
+        self._ingest_locks_guard = threading.Lock()
+
+    def _ingest_lock(self, tenant_id: str, report_type: str) -> threading.Lock:
+        key = (tenant_id, report_type)
+        with self._ingest_locks_guard:
+            lock = self._ingest_locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._ingest_locks[key] = lock
+            return lock
 
     # --- ingest ------------------------------------------------------------------
     def ingest_marketplace_report(
@@ -118,7 +140,16 @@ class VerityMcpService:
         if not file_bytes:
             raise ValueError("ERR_VALIDATION_FAILED: berkas kosong.")
         _validate_period(period_start, period_end, "periode ingest")
+        with self._ingest_lock(tenant_id, report_type):
+            return self._ingest_locked(
+                tenant_id, marketplace, report_type, file_bytes, safe_name,
+                period_start, period_end, schema_path,
+            )
 
+    def _ingest_locked(
+        self, tenant_id, marketplace, report_type, file_bytes, safe_name,
+        period_start, period_end, schema_path,
+    ) -> dict:
         idem_hash = compute_upload_idempotency_hash(file_bytes, tenant_id, report_type)
         upload_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"verity:{tenant_id}:{report_type}:{idem_hash}"))
         existing = self.store.get_upload(tenant_id, report_type)
@@ -291,7 +322,9 @@ class VerityMcpService:
     ) -> dict:
         if not tenant_id:
             raise UnauthorizedTenantError("ERR_TENANT_UNAUTHORIZED: tenant belum terautentikasi.")
-        result, _ = self._execute_reconcile_core(
+        # Core CPU-bound + baca snapshot uploads: threadpool, bukan event loop.
+        result, _ = await asyncio.to_thread(
+            self._execute_reconcile_core,
             tenant_id, audit_period_start, audit_period_end,
             store_ad_spend_idr=store_ad_spend_idr,
             fee_rules_path=fee_rules_path,
@@ -308,7 +341,8 @@ class VerityMcpService:
             )
         else:
             run_id = str(uuid.uuid4())
-        return self._finalize_run(tenant_id, result, run_id)
+        # Finalize menulis run ke store (IO + serialisasi JSON): threadpool juga.
+        return await asyncio.to_thread(self._finalize_run, tenant_id, result, run_id)
 
     def reconcile_settlement_and_fees(
         self,
@@ -400,6 +434,16 @@ class VerityMcpService:
             "profit_definition": PROFIT_DEFINITION,
         }
 
+    # --- wrapper async: kerja sinkron di threadpool -------------------------
+    async def ingest_marketplace_report_async(self, *args, **kwargs) -> dict:
+        return await asyncio.to_thread(self.ingest_marketplace_report, *args, **kwargs)
+
+    async def calculate_sku_profit_and_margin_async(self, *args, **kwargs) -> dict:
+        return await asyncio.to_thread(self.calculate_sku_profit_and_margin, *args, **kwargs)
+
+    async def generate_audit_leakage_report_async(self, *args, **kwargs) -> dict:
+        return await asyncio.to_thread(self.generate_audit_leakage_report, *args, **kwargs)
+
 
 # --- transport layer ---------------------------------------------------------------
 
@@ -461,10 +505,14 @@ def create_server(service: VerityMcpService, host: str = "127.0.0.1", port: int 
     ) -> dict:
         """Ingest laporan Shopee ID (orders/settlements/sku_cogs) sebagai base64 csv/xlsx maks 10 MiB."""
         tenant_id = await _resolve_tenant(service, ctx)
-        file_bytes = decode_upload_base64(file_content_base64, filename)
-        return service.ingest_marketplace_report(
-            tenant_id, marketplace, report_type, file_bytes, filename, period_start, period_end
-        )
+
+        def _decode_and_ingest() -> dict:
+            file_bytes = decode_upload_base64(file_content_base64, filename)
+            return service.ingest_marketplace_report(
+                tenant_id, marketplace, report_type, file_bytes, filename, period_start, period_end
+            )
+
+        return await asyncio.to_thread(_decode_and_ingest)
 
     @mcp.tool()
     async def reconcile_settlement_and_fees(
@@ -491,7 +539,7 @@ def create_server(service: VerityMcpService, host: str = "127.0.0.1", port: int 
     ) -> dict:
         """P&L per SKU dari audit run; ad spend kosong = pakai nilai saat reconcile."""
         tenant_id = await _resolve_tenant(service, ctx)
-        return service.calculate_sku_profit_and_margin(
+        return await service.calculate_sku_profit_and_margin_async(
             tenant_id, audit_run_id,
             store_ad_spend_idr=store_ad_spend_idr,
             include_quarantined=include_quarantined,
@@ -505,7 +553,7 @@ def create_server(service: VerityMcpService, host: str = "127.0.0.1", port: int 
     ) -> dict:
         """Laporan leakage + dispute CSV + provenance dari audit run persisten."""
         tenant_id = await _resolve_tenant(service, ctx)
-        return service.generate_audit_leakage_report(tenant_id, audit_run_id, output_format)
+        return await service.generate_audit_leakage_report_async(tenant_id, audit_run_id, output_format)
 
     return mcp
 

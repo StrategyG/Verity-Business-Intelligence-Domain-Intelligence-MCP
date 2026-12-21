@@ -12,6 +12,10 @@ Desain P0:
   operator lokal.
 - Tulis atomik (tmp + os.replace) agar restart di tengah tulis tidak merusak
   berkas sebelumnya.
+- Thread-safe untuk pemakaian threadpool: tulis di bawah lock; snapshot
+  ``get_uploads`` dibaca di bawah lock yang sama agar tidak mencampur versi
+  uploads dari ingest yang sedang berjalan. Baca berkas tunggal aman tanpa
+  lock karena os.replace atomik (pembaca melihat versi lama atau baru utuh).
 """
 import hashlib
 import json
@@ -39,7 +43,7 @@ class FileAuditStore:
 
     def __init__(self, data_dir: str | Path | None = None):
         self.root = Path(data_dir) if data_dir is not None else default_data_dir()
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._ensure_dir(self.root)
 
     @staticmethod
@@ -80,12 +84,15 @@ class FileAuditStore:
         return self._read_json(self._tenant_root(tenant_id) / "uploads" / f"{report_type}.json")
 
     def get_uploads(self, tenant_id: str) -> dict[str, dict]:
-        uploads = {}
-        for report_type in REPORT_TYPES:
-            record = self.get_upload(tenant_id, report_type)
-            if record is not None:
-                uploads[report_type] = record
-        return uploads
+        # Snapshot konsisten: jangan campur versi lama/baru antar report_type
+        # bila ingest bersamaan sedang menulis.
+        with self._lock:
+            uploads = {}
+            for report_type in REPORT_TYPES:
+                record = self.get_upload(tenant_id, report_type)
+                if record is not None:
+                    uploads[report_type] = record
+            return uploads
 
     def save_upload(self, tenant_id: str, report_type: str, record: dict) -> None:
         if report_type not in REPORT_TYPES:
