@@ -7,40 +7,10 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  bootstrap-unpack:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Unpack staged release bundle if present
-        run: |
-          if [ -f verity_v08_bundle.txt ]; then
-            python3 - << 'PYEOF'
-          import base64, json
-          from pathlib import Path
-          bundle = json.loads(base64.b64decode(Path("verity_v08_bundle.txt").read_text()).decode("utf-8"))
-          for rel_path, b64_content in bundle.items():
-              if rel_path.startswith(".github/workflows/"):
-                  continue
-              out = Path(rel_path)
-              out.parent.mkdir(parents=True, exist_ok=True)
-              out.write_bytes(base64.b64decode(b64_content))
-          Path("verity_v08_bundle.txt").unlink()
-          print(f"Unpacked {len(bundle)} files from verity_v08_bundle.txt")
-          PYEOF
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -A
-            git commit -m "feat(tri-pilar): deploy Verity Inventory MCP v0.1.0 + Executive Gateway v0.2 (unified v0.8.0)"
-            git push origin HEAD:main
-          else
-            echo "No staged bundle present; proceeding to CI gates."
-          fi
-
   unit-and-gate-g1-g3:
-    needs: bootstrap-unpack
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -68,7 +38,6 @@ jobs:
         run: PYTHONPATH=src python -m unittest discover -s tests -v
 
   gate-g2-live-postgres-rls:
-    needs: bootstrap-unpack
     runs-on: ubuntu-latest
     services:
       postgres:
