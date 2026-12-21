@@ -1,10 +1,20 @@
+"""Legacy FastAPI Gateway (JSON-RPC manual) — dipertahankan terdokumentasi.
+
+Jalur utama Gateway adalah server MCP resmi FastMCP
+(``verity_gateway.mcp_server.server``: streamable-http/stdio, auth header,
+ProductionGuard). Modul ini hanya kompatibilitas untuk pemanggil lama
+``POST /mcp`` JSON-RPC manual dan ``POST /mcp/v1/call``, di atas service
+dan authenticator yang sama; tidak ada entrypoint deploy untuknya.
+"""
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
 from verity import __version__ as VERITY_VERSION
-from verity_gateway.core.auth_context import UnauthorizedGatewayError
+from verity.api.auth import UnauthorizedTenantError
 from verity_gateway.core.guard_and_meter import HardCapExceededError
 from verity_gateway.transport.mcp_gateway import ExecutiveGatewayService
+
+UnauthorizedGatewayError = UnauthorizedTenantError
 
 
 class ToolCallRequest(BaseModel):

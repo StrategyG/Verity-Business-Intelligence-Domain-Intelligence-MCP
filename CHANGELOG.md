@@ -10,6 +10,11 @@ dinamis); angka komponen historis adalah penanda rilis lama.
 - Lisensi proprietary StrategyG (file `LICENSE`); versioning satu sumber
   (`verity.__version__`); artefak deploy Docker menjalankan MCP tiga pilar
   via `VERITY_PILLAR` + healthcheck (REST lama via profile `rest`).
+- Executive Gateway menjadi MCP modern setara tiga pilar (FastMCP
+  streamable-http/stdio port 8030, auth header yang sama, ProductionGuard):
+  briefing read-only dari audit run persisten Marketplace/Finance/Inventory
+  tenant, status PARTIAL/EMPTY jujur per pilar dengan provenance; jalur
+  JSON-RPC manual lama dipertahankan sebagai legacy terdokumentasi.
 
 ## v0.9.0 — 2026-12-21
 
