@@ -11,10 +11,16 @@ dengan pilar penulisnya di bawah ``VERITY_DATA_DIR``:
 
 Root per pilar dapat dioverride env (``VERITY_MARKETPLACE_DATA_DIR`` /
 ``VERITY_FINANCE_DATA_DIR`` / ``VERITY_INVENTORY_DATA_DIR``) untuk deploy
-volume terpisah per pilar. Pembaca ini murni membaca: tidak membuat
-direktori, tidak menulis, tidak mengubah data pilar. Run yang tenant-nya
-tidak cocok dengan tenant terautentikasi selalu dilewati (isolasi tenant),
-dan pilar tanpa run dinyatakan jujur ``MISSING`` — angka tidak dikarang.
+volume terpisah per pilar. Bila ``DATABASE_URL`` terisi dan tenant adalah
+UUID terdaftar, audit run PostgreSQL (``audit_runs`` /
+``finance_audit_runs`` / ``inventory_audit_runs`` + findings, di bawah RLS)
+juga dibaca dan run terbaru (berkas vs PostgreSQL) yang dipakai; ringkasan
+PostgreSQL tidak memuat semua metrik berkas (mis. omzet/laba Marketplace)
+dan kekurangannya dinyatakan di completeness, tidak diisi nol diam-diam
+sebagai fakta. Pembaca ini murni membaca: tidak membuat direktori, tidak
+menulis, tidak mengubah data pilar. Run yang tenant-nya tidak cocok dengan
+tenant terautentikasi selalu dilewati (isolasi tenant), dan pilar tanpa run
+dinyatakan jujur ``MISSING`` — angka tidak dikarang.
 """
 import hashlib
 import json
@@ -118,10 +124,152 @@ class PillarRunReader:
             }
         return None
 
+    # --- audit PostgreSQL (bila DATABASE_URL terisi) ---------------------------
+    def _pg_latest_run(self, pillar: str, tenant_id: str,
+                       period_month: str | None = None) -> dict | None:
+        url = self._env.get("DATABASE_URL")
+        if not url:
+            return None
+        import uuid as _uuid
+
+        try:
+            tenant_uuid = str(_uuid.UUID(str(tenant_id)))
+        except (ValueError, AttributeError, TypeError):
+            return None
+        import psycopg
+
+        from verity.db.overlay_store import normalize_database_url
+
+        period_filter = ""
+        params: list = [tenant_uuid]
+        queries = {
+            "marketplace": (
+                "SELECT id, period_start, period_end, total_orders_audited, "
+                "total_leakage_idr, evidence_bundle_hash, created_at "
+                "FROM audit_runs WHERE tenant_id = %s AND status = 'COMPLETED'"),
+            "finance": (
+                "SELECT audit_run_id, period_start, period_end, "
+                "total_direct_leakage_idr, overdue_ar_idr, "
+                "evidence_bundle_hash, created_at FROM finance_audit_runs "
+                "WHERE tenant_id = %s AND status = 'COMPLETED'"),
+            "inventory": (
+                "SELECT id, audit_period_start, audit_period_end, "
+                "total_direct_leakage_idr, dead_stock_capital_idr, "
+                "stockout_revenue_risk_idr, evidence_bundle_hash, created_at "
+                "FROM inventory_audit_runs "
+                "WHERE tenant_id = %s AND status = 'COMPLETED'"),
+        }
+        start_col = "audit_period_start" if pillar == "inventory" else "period_start"
+        end_col = "audit_period_end" if pillar == "inventory" else "period_end"
+        if period_month:
+            period_filter = (f" AND (to_char({start_col}, 'YYYY-MM') = %s "
+                             f"OR to_char({end_col}, 'YYYY-MM') = %s)")
+            params += [period_month, period_month]
+        sql = queries[pillar] + period_filter + " ORDER BY created_at DESC LIMIT 1"
+        with psycopg.connect(normalize_database_url(url)) as conn:
+            conn.execute(
+                "SELECT set_config('app.current_tenant_id', %s, false)",
+                (tenant_uuid,))
+            row = conn.execute(sql, params).fetchone()
+            if row is None:
+                return None
+            run_id = str(row[0])
+            findings = self._pg_findings(conn, pillar, run_id)
+        period_start = row[1].isoformat() if row[1] else None
+        period_end = row[2].isoformat() if row[2] else None
+        stored_at = row[-1].isoformat() if row[-1] else None
+        if pillar == "marketplace":
+            result = {
+                "audit_run_id": run_id,
+                "reconcile": {"total_leakage_idr": str(row[4]),
+                              "findings": findings},
+                "report": {"executive_metrics_locked": {
+                    "total_leakage_idr": str(row[4])}},
+                "completeness": {
+                    "completeness_status": "PARTIAL_PG_SUMMARY",
+                    "missing_datasets": ["omzet_idr", "net_profit_idr"],
+                    "note": "ringkasan PostgreSQL audit_runs tidak menyimpan "
+                            "omzet/laba; nilai snapshot 0 berarti tidak "
+                            "tersedia, bukan nol terukur"},
+            }
+        elif pillar == "finance":
+            result = {
+                "audit_run_id": run_id,
+                "total_direct_leakage_idr": str(row[3]),
+                "executive_metrics_locked": {
+                    "total_direct_leakage_idr": str(row[3]),
+                    "overdue_ar_idr": str(row[4])},
+                "findings": findings,
+                "completeness": {
+                    "completeness_status": "PARTIAL_PG_SUMMARY",
+                    "missing_datasets": ["expected_inflow_idr",
+                                         "actual_bank_inflow_idr"],
+                    "note": "ringkasan PostgreSQL finance_audit_runs tidak "
+                            "menyimpan inflow; 0 berarti tidak tersedia"},
+            }
+        else:
+            result = {
+                "audit_run_id": run_id,
+                "total_direct_leakage_idr": str(row[3]),
+                "dead_stock_capital_idr": str(row[4]),
+                "stockout_revenue_risk_idr": str(row[5]),
+                "findings": findings,
+                "completeness": {
+                    "completeness_status": "PARTIAL_PG_SUMMARY",
+                    "missing_datasets": ["total_inventory_value_idr"],
+                    "note": "ringkasan PostgreSQL inventory_audit_runs tidak "
+                            "menyimpan nilai inventaris; 0 berarti tidak tersedia"},
+            }
+        return {"pillar": pillar, "audit_run_id": run_id, "result": result,
+                "period_start": period_start, "period_end": period_end,
+                "stored_at": stored_at,
+                "source": f"PostgreSQL audit {pillar} (DATABASE_URL, RLS)"}
+
+    @staticmethod
+    def _pg_findings(conn, pillar: str, run_id: str) -> list[dict]:
+        if pillar == "marketplace":
+            rows = conn.execute(
+                "SELECT order_sn, finding_category, variance_amount "
+                "FROM leakage_findings WHERE audit_run_id = %s "
+                "ORDER BY ABS(variance_amount) DESC LIMIT 50",
+                (run_id,)).fetchall()
+            return [{"order_sn": r[0], "category": r[1],
+                     "variance_idr": str(r[2])} for r in rows]
+        if pillar == "finance":
+            rows = conn.execute(
+                "SELECT category, detected_amount, description, reference_data "
+                "FROM finance_findings WHERE audit_run_id = %s "
+                "ORDER BY detected_amount DESC LIMIT 50", (run_id,)).fetchall()
+            return [{"category": r[0], "detected_amount_idr": str(r[1]),
+                     "description": r[2],
+                     "reference_data": r[3] if isinstance(r[3], dict) else {}}
+                    for r in rows]
+        rows = conn.execute(
+            "SELECT sku_code, category, leakage_amount_idr, ref_tracking_number, "
+            "ref_order_sn, sla_deadline_date FROM inventory_findings "
+            "WHERE audit_run_id = %s ORDER BY leakage_amount_idr DESC LIMIT 50",
+            (run_id,)).fetchall()
+        return [{"sku_code": r[0], "category": r[1],
+                 "leakage_amount_idr": str(r[2]),
+                 "ref_tracking_number": r[3], "ref_order_sn": r[4],
+                 "sla_deadline_date": r[5].isoformat() if r[5] else None}
+                for r in rows]
+
     def read_all(self, tenant_id: str,
                  period_month: str | None = None) -> dict[str, dict | None]:
-        return {pillar: self.latest_run(pillar, tenant_id, period_month)
-                for pillar in PILLARS}
+        runs: dict[str, dict | None] = {}
+        for pillar in PILLARS:
+            file_run = self.latest_run(pillar, tenant_id, period_month)
+            pg_run = self._pg_latest_run(pillar, tenant_id, period_month)
+            if pg_run is None:
+                runs[pillar] = file_run
+            elif file_run is None:
+                runs[pillar] = pg_run
+            else:
+                runs[pillar] = max(
+                    (file_run, pg_run),
+                    key=lambda r: r.get("stored_at") or "")
+        return runs
 
 
 def _run_period(result: dict) -> tuple[str | None, str | None]:
@@ -252,9 +400,11 @@ def build_state_from_runs(tenant_id: str, runs: dict[str, dict | None],
     """Susun TenantPulseState + status/provenance jujur per pilar.
 
     Pilar tanpa run tidak menyumbang angka: snapshot-nya None dan status
-    ``MISSING`` dinyatakan eksplisit. Overlap lintas domain tidak dapat
-    disimpulkan andal dari hasil persisten, jadi tidak ada deduksi yang
-    dikarang — dinyatakan di provenance.
+    ``MISSING`` dinyatakan eksplisit. Overlap lintas domain dideteksi hanya
+    dari dasar data nyata (periode audit yang beririsan dan/atau
+    canonical_incident_key yang sama antar pilar) dan ditandai di
+    provenance; angka deduksi tidak dikarang — total tetap jumlah apa
+    adanya dengan peringatan overlap bila terdeteksi.
     """
     state = TenantPulseState(tenant_id=tenant_id, business_name=business_name)
     pillar_status: dict[str, dict] = {}
@@ -291,10 +441,59 @@ def build_state_from_runs(tenant_id: str, runs: dict[str, dict | None],
         "scope": "ketersediaan audit run persisten terbaru per pilar untuk "
                  "tenant terautentikasi; pilar hilang tidak dianggap nol",
     }
+    overlap = _detect_overlap(runs, state.actions)
     provenance = {
         "pillars": pillar_status,
-        "cross_domain_overlap": "tidak ada deduksi overlap yang dikarang: "
-                                "hasil persisten tidak memuat kunci insiden "
-                                "lintas pilar yang terverifikasi",
+        "cross_domain_overlap": overlap["note"],
+        "cross_domain_overlap_detail": overlap,
     }
     return state, {"completeness": completeness, "provenance": provenance}
+
+
+def _detect_overlap(runs: dict, actions: list) -> dict:
+    """Deteksi overlap dari periode beririsan + kunci insiden sama.
+
+    Ini penanda risiko hitung-ganda, bukan deduksi: tidak ada angka yang
+    dikurangi karena hasil persisten tidak membuktikan dua temuan adalah
+    kerugian yang sama.
+    """
+    periods = {}
+    for pillar in PILLARS:
+        run = runs.get(pillar)
+        if run and run.get("period_start") and run.get("period_end"):
+            periods[pillar] = (run["period_start"], run["period_end"])
+    overlapping_periods = []
+    pillars = sorted(periods)
+    for i, a in enumerate(pillars):
+        for b in pillars[i + 1:]:
+            if periods[a][0] <= periods[b][1] and periods[b][0] <= periods[a][1]:
+                overlapping_periods.append([a, b])
+    keys: dict[str, set] = {}
+    for action in actions:
+        key = (action.canonical_incident_key or "").strip()
+        if key:
+            keys.setdefault(key, set()).add(action.domain)
+    shared_keys = sorted(k for k, domains in keys.items() if len(domains) > 1)
+    detected = bool(overlapping_periods or shared_keys)
+    if shared_keys:
+        note = ("overlap terdeteksi: canonical_incident_key sama antar pilar "
+                f"({', '.join(shared_keys[:5])}); total dapat mengandung "
+                "hitung ganda dan TIDAK dideduksi otomatis — tinjau manual "
+                "sebelum memakai total sebagai kerugian unik")
+    elif overlapping_periods:
+        pairs = ", ".join(f"{a}+{b}" for a, b in overlapping_periods)
+        note = (f"periode audit beririsan antar pilar ({pairs}); overlap "
+                "kerugian mungkin tetapi tidak terbukti dari kunci insiden, "
+                "jadi tidak ada deduksi yang dikarang")
+    else:
+        note = ("tidak ada overlap terdeteksi dari periode/kunci insiden "
+                "hasil persisten; tidak ada deduksi yang dikarang")
+    return {
+        "overlap_detected": detected,
+        "basis": "periode audit beririsan dan/atau canonical_incident_key "
+                 "sama antar pilar dari hasil persisten tenant ini",
+        "overlapping_period_pairs": overlapping_periods,
+        "shared_incident_keys": shared_keys,
+        "deduction_applied": False,
+        "note": note,
+    }

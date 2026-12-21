@@ -9,10 +9,14 @@ Tool membungkus domain apa adanya: katalog 14 agen (validasi akses/DAG/
 envelope/QA gate), antrean HITL, recovery ledger, schema-drift canary,
 what-if simulator, benchmark k-anonymity, deteksi domain hilang, dan
 metadata ingest lampiran (base64, berkas mentah tidak disimpan).
-State HITL/recovery/canary persisten tenant-scoped di store berkas
-(namespace ``swarm``) sehingga tahan restart dan terisolasi per tenant.
+State HITL/recovery/canary persisten tenant-scoped (store berkas namespace
+``swarm``, atau PostgreSQL RLS migrasi 0010 bila ``DATABASE_URL`` terisi)
+sehingga tahan restart dan terisolasi per tenant. ``detect_missing_domains``
+dapat menurunkan domain terkirim dari audit persisten pilar tenant.
 Batas jujur: katalog agen adalah registri allowlist, bukan 14 agen yang
-berjalan otonom; swarm tidak membaca data pilar persisten.
+berjalan otonom; benchmark tetap menerima rasio dari pemanggil karena
+agregasi lintas-tenant dari data nyata tidak didukung domain (k-anonymity
+membutuhkan sampel banyak tenant yang tidak boleh dibaca server ini).
 """
 import asyncio
 import os
@@ -21,7 +25,8 @@ from decimal import Decimal
 
 from verity.api.auth import ApiKeyAuthenticator
 from verity.mcp_server.overlay_common import (
-    dec, item_list, opt_str, req_bool, req_int, req_str, serialize,
+    dec, item_list, opt_str, overlay_store, req_bool, req_int, req_str,
+    serialize,
 )
 from verity.mcp_server.p0_common import (
     FilePillarStore, HardeningConfig, ProductionGuard, VERITY_VERSION,
@@ -42,7 +47,8 @@ class SwarmService:
 
     def __init__(self, authenticator, store=None, environ=None):
         self.auth = authenticator
-        self.store = store or FilePillarStore(self.namespace, (), environ=environ)
+        self._environ = environ
+        self.store = store or overlay_store(self.namespace, environ=environ)
 
     # --- state persisten tenant -------------------------------------------------
     def _load(self, tenant_id: str):
@@ -254,16 +260,61 @@ class SwarmService:
             req_str(metric_name, "metric_name", 100), ratios)
         return serialize(result)
 
-    def detect_missing_domains(self, tenant_id, submitted_domains,
-                               required_domains) -> dict:
-        for name, value in (("submitted_domains", submitted_domains),
-                            ("required_domains", required_domains)):
+    def _persistent_domains(self, tenant_id) -> dict:
+        """Domain yang terbukti punya audit persisten untuk tenant ini."""
+        from verity_gateway.domain.pillar_reader import PillarRunReader
+
+        env = os.environ if self._environ is None else self._environ
+        found = {}
+        reader = PillarRunReader(environ=env)
+        for pillar, run in reader.read_all(tenant_id).items():
+            if run is not None:
+                found[pillar] = run["source"]
+        for namespace in ("compliance", "lead_risk", "marketing"):
+            store = overlay_store(namespace, environ=env)
+            latest = None
+            if hasattr(store, "latest_run"):
+                try:
+                    latest = store.latest_run(tenant_id)
+                except Exception:
+                    latest = None
+            else:
+                # Store berkas: ada berkas run tenant = domain terkirim.
+                import hashlib
+                from pathlib import Path
+
+                root = Path(env.get("VERITY_DATA_DIR") or ".verity_data")
+                runs_dir = (root / namespace
+                            / hashlib.sha256(str(tenant_id).encode()).hexdigest()
+                            / "runs")
+                if runs_dir.is_dir() and any(runs_dir.glob("*.json")):
+                    latest = {"report_id": "file-store"}
+            if latest is not None:
+                found[namespace] = "laporan overlay persisten tenant"
+        return found
+
+    def detect_missing_domains(self, tenant_id, submitted_domains=None,
+                               required_domains=None,
+                               use_persistent_pillars=False) -> dict:
+        required = required_domains or [
+            "marketplace", "finance", "inventory",
+            "compliance", "lead_risk", "marketing"]
+        for name, value in (("submitted_domains", submitted_domains or []),
+                            ("required_domains", required)):
             if not isinstance(value, list) or len(value) > 100 or \
                     not all(isinstance(v, str) for v in value):
                 raise ValueError(f"ERR_VALIDATION_FAILED: {name} harus list string maks 100.")
+        submitted = {str(v).strip().lower() for v in (submitted_domains or [])}
+        persistent = {}
+        if use_persistent_pillars or not submitted:
+            persistent = self._persistent_domains(tenant_id)
+            submitted |= set(persistent)
+        required_set = {str(v).strip().lower() for v in required}
         missing = ZeroFrictionIngestionEngine().detect_missing_domains(
-            set(submitted_domains), set(required_domains))
+            submitted, required_set)
         return {"missing_domains": missing,
+                "submitted_domains": sorted(submitted & required_set),
+                "persistent_domain_sources": persistent,
                 "status": "COMPLETE" if not missing else "PARTIAL"}
 
     def ingest_attachment_metadata(self, tenant_id, domain_folder, filename,
@@ -280,48 +331,13 @@ def build_default_service(environ=None) -> SwarmService:
     return SwarmService(ApiKeyAuthenticator.from_env(environ=env), environ=env)
 
 
-_TOOLS = [
-    ("list_swarm_agents", lambda s, t, a: s.list_swarm_agents(t)),
-    ("validate_agent_tool_access", lambda s, t, a: s.validate_agent_tool_access(
-        t, a["agent_name"], a["tool_name"])),
-    ("validate_swarm_dag", lambda s, t, a: s.validate_swarm_dag(t, a["edges"])),
-    ("create_agent_envelope", lambda s, t, a: s.create_agent_envelope(
-        t, a["sender_agent"], a["recipient_agent"], a["action_requested"],
-        a.get("payload"), a.get("requires_hitl_approval", False))),
-    ("qa_critic_gate", lambda s, t, a: s.qa_critic_gate(
-        t, a["narrative"], a["locked_metrics"])),
-    ("enqueue_hitl_action", lambda s, t, a: s.enqueue_hitl_action(
-        t, a["idempotency_key"], a["agent_name"], a["action_type"],
-        a["estimated_impact_idr"])),
-    ("approve_hitl_action", lambda s, t, a: s.approve_hitl_action(
-        t, a["idempotency_key"], a["fencing_token"], a["approver"])),
-    ("register_recovery_ticket", lambda s, t, a: s.register_recovery_ticket(
-        t, a["claim_reference_no"], a["claimed_amount_idr"])),
-    ("transition_recovery_ticket", lambda s, t, a: s.transition_recovery_ticket(
-        t, a["claim_reference_no"], a["new_state"], a["fencing_token"],
-        a.get("recovered_amount_idr"), a.get("bank_mutation_ref"))),
-    ("recovery_telemetry", lambda s, t, a: s.recovery_telemetry(t)),
-    ("validate_schema_headers", lambda s, t, a: s.validate_schema_headers(
-        t, a["source_channel"], a["headers"], a["job_id"])),
-    ("hot_reload_rule_pack", lambda s, t, a: s.hot_reload_rule_pack(
-        t, a["source_channel"], a["additional_headers"])),
-    ("simulate_what_if", lambda s, t, a: s.simulate_what_if(
-        t, a["baseline"], a["delta_admin_fee_pct"], a["delta_voucher_pct"])),
-    ("simulate_breakeven", lambda s, t, a: s.simulate_breakeven(
-        t, a["baseline"], a["new_admin_fee_pct"], a["new_voucher_pct"],
-        a["target_net_profit_idr"], a.get("avg_handling_pct", "2.20"))),
-    ("compile_benchmark_percentiles", lambda s, t, a: s.compile_benchmark_percentiles(
-        t, a["category_code"], a["metric_name"], a["tenant_ratios"])),
-    ("detect_missing_domains", lambda s, t, a: s.detect_missing_domains(
-        t, a["submitted_domains"], a["required_domains"])),
-    ("ingest_attachment_metadata", lambda s, t, a: s.ingest_attachment_metadata(
-        t, a["domain_folder"], a["filename"], a["file_content_base64"],
-        a["dkim_valid"], a["spf_valid"])),
-]
-
-
 def create_server(service: SwarmService, host: str = "127.0.0.1",
                   port: int = 8070, guard=None):
+    """Server FastMCP dengan schema per-field untuk ke-17 tool swarm.
+
+    Setiap tool punya parameter bertipe eksplisit (bukan ``arguments``
+    generik); validasi domain di service tetap berlaku di atasnya.
+    """
     try:
         from mcp.server.fastmcp import Context, FastMCP
     except ImportError as exc:
@@ -331,37 +347,157 @@ def create_server(service: SwarmService, host: str = "127.0.0.1",
                   max_request_body_size=16 * 1024 * 1024)
     mcp._mcp_server.version = VERITY_VERSION
 
-    def _register(name, fn, doc):
-        async def handler(ctx: Context, arguments: dict | None = None) -> dict:
-            tenant_id = await resolve_tenant(service.auth, ctx)
-            async def _call():
-                return await asyncio.to_thread(fn, service, tenant_id, arguments or {})
-            return await guard.run_tool(tenant_id, name, _call)
-        handler.__name__ = name
-        handler.__doc__ = doc
-        mcp.tool(name=name)(handler)
+    async def _run(ctx, name, fn):
+        tenant_id = await resolve_tenant(service.auth, ctx)
+        return await guard.run_tool(
+            tenant_id, name, lambda: asyncio.to_thread(fn, tenant_id))
 
-    docs = {
-        "list_swarm_agents": "Katalog 14 agen registri allowlist (bukan agen otonom) + jumlah tool unik.",
-        "validate_agent_tool_access": "Validasi least-privilege: agen boleh memanggil tool ini?",
-        "validate_swarm_dag": "Validasi DAG antar agen bebas siklus; edges [{from_agent,to_agent}].",
-        "create_agent_envelope": "Buat envelope verity.agent.v1; payload berisi kunci rahasia ditolak.",
-        "qa_critic_gate": "EvidenceGuard: naskah hanya boleh memuat angka Rp dari locked_metrics.",
-        "enqueue_hitl_action": "Antrekan aksi HITL persisten tenant-scoped (idempotent per idempotency_key).",
-        "approve_hitl_action": "Setujui+dispatch aksi HITL dengan fencing_token yang benar.",
-        "register_recovery_ticket": "Daftarkan tiket recovery klaim persisten (idempotent per claim_reference_no tenant).",
-        "transition_recovery_ticket": "Transisi state tiket recovery sesuai state machine + fencing_token.",
-        "recovery_telemetry": "Telemetri recovery tenant: total klaim, pulih, recovery rate %.",
-        "validate_schema_headers": "Canary schema drift: header tak dikenal dikarantina persisten.",
-        "hot_reload_rule_pack": "Tambah header dikenal ke rule pack dan replay karantina yang kini valid.",
-        "simulate_what_if": "Simulasi what-if deterministik Decimal: delta fee admin/voucher.",
-        "simulate_breakeven": "Simulasi GMV break-even untuk target laba bersih.",
-        "compile_benchmark_percentiles": "Persentil benchmark zero-PII; wajib >=10 tenant (k-anonymity).",
-        "detect_missing_domains": "Domain data yang belum terkirim dari yang wajib.",
-        "ingest_attachment_metadata": "Metadata lampiran base64 (hash+baris) sesudah DKIM/SPF; berkas mentah tidak disimpan.",
-    }
-    for name, fn in _TOOLS:
-        _register(name, fn, docs[name])
+    @mcp.tool()
+    async def list_swarm_agents(ctx: Context) -> dict:
+        """Katalog 14 agen registri allowlist (bukan agen otonom) + jumlah tool unik."""
+        return await _run(ctx, "list_swarm_agents", service.list_swarm_agents)
+
+    @mcp.tool()
+    async def validate_agent_tool_access(ctx: Context, agent_name: str,
+                                         tool_name: str) -> dict:
+        """Validasi least-privilege: agen boleh memanggil tool ini?"""
+        return await _run(ctx, "validate_agent_tool_access", lambda t:
+            service.validate_agent_tool_access(t, agent_name, tool_name))
+
+    @mcp.tool()
+    async def validate_swarm_dag(ctx: Context, edges: list[dict]) -> dict:
+        """Validasi DAG antar agen bebas siklus; edges [{from_agent,to_agent}]."""
+        return await _run(ctx, "validate_swarm_dag", lambda t:
+            service.validate_swarm_dag(t, edges))
+
+    @mcp.tool()
+    async def create_agent_envelope(ctx: Context, sender_agent: str,
+                                    recipient_agent: str,
+                                    action_requested: str,
+                                    payload: dict | None = None,
+                                    requires_hitl_approval: bool = False) -> dict:
+        """Buat envelope verity.agent.v1; payload berisi kunci rahasia ditolak."""
+        return await _run(ctx, "create_agent_envelope", lambda t:
+            service.create_agent_envelope(t, sender_agent, recipient_agent,
+                                          action_requested, payload,
+                                          requires_hitl_approval))
+
+    @mcp.tool()
+    async def qa_critic_gate(ctx: Context, narrative: str,
+                             locked_metrics: dict) -> dict:
+        """EvidenceGuard: naskah hanya boleh memuat angka Rp dari locked_metrics (nilai string desimal)."""
+        return await _run(ctx, "qa_critic_gate", lambda t:
+            service.qa_critic_gate(t, narrative, locked_metrics))
+
+    @mcp.tool()
+    async def enqueue_hitl_action(ctx: Context, idempotency_key: str,
+                                  agent_name: str, action_type: str,
+                                  estimated_impact_idr: str) -> dict:
+        """Antrekan aksi HITL persisten tenant-scoped (idempotent per idempotency_key)."""
+        return await _run(ctx, "enqueue_hitl_action", lambda t:
+            service.enqueue_hitl_action(t, idempotency_key, agent_name,
+                                        action_type, estimated_impact_idr))
+
+    @mcp.tool()
+    async def approve_hitl_action(ctx: Context, idempotency_key: str,
+                                  fencing_token: str, approver: str) -> dict:
+        """Setujui+dispatch aksi HITL dengan fencing_token yang benar."""
+        return await _run(ctx, "approve_hitl_action", lambda t:
+            service.approve_hitl_action(t, idempotency_key, fencing_token,
+                                        approver))
+
+    @mcp.tool()
+    async def register_recovery_ticket(ctx: Context, claim_reference_no: str,
+                                       claimed_amount_idr: str) -> dict:
+        """Daftarkan tiket recovery klaim persisten (idempotent per claim_reference_no tenant)."""
+        return await _run(ctx, "register_recovery_ticket", lambda t:
+            service.register_recovery_ticket(t, claim_reference_no,
+                                             claimed_amount_idr))
+
+    @mcp.tool()
+    async def transition_recovery_ticket(ctx: Context, claim_reference_no: str,
+                                         new_state: str, fencing_token: str,
+                                         recovered_amount_idr: str | None = None,
+                                         bank_mutation_ref: str | None = None) -> dict:
+        """Transisi state tiket recovery sesuai state machine + fencing_token."""
+        return await _run(ctx, "transition_recovery_ticket", lambda t:
+            service.transition_recovery_ticket(t, claim_reference_no, new_state,
+                                               fencing_token,
+                                               recovered_amount_idr,
+                                               bank_mutation_ref))
+
+    @mcp.tool()
+    async def recovery_telemetry(ctx: Context) -> dict:
+        """Telemetri recovery tenant: total klaim, pulih, recovery rate %."""
+        return await _run(ctx, "recovery_telemetry", service.recovery_telemetry)
+
+    @mcp.tool()
+    async def validate_schema_headers(ctx: Context, source_channel: str,
+                                      headers: list[str], job_id: str) -> dict:
+        """Canary schema drift: header tak dikenal dikarantina persisten."""
+        return await _run(ctx, "validate_schema_headers", lambda t:
+            service.validate_schema_headers(t, source_channel, headers, job_id))
+
+    @mcp.tool()
+    async def hot_reload_rule_pack(ctx: Context, source_channel: str,
+                                   additional_headers: list[str]) -> dict:
+        """Tambah header dikenal ke rule pack dan replay karantina yang kini valid."""
+        return await _run(ctx, "hot_reload_rule_pack", lambda t:
+            service.hot_reload_rule_pack(t, source_channel, additional_headers))
+
+    @mcp.tool()
+    async def simulate_what_if(ctx: Context, baseline: dict,
+                               delta_admin_fee_pct: str,
+                               delta_voucher_pct: str) -> dict:
+        """Simulasi what-if deterministik Decimal: baseline {monthly_gmv,cogs_pct,admin_fee_pct,voucher_pct,fixed_ad_spend,fixed_ops_cost[,handling_pct]} string desimal."""
+        return await _run(ctx, "simulate_what_if", lambda t:
+            service.simulate_what_if(t, baseline, delta_admin_fee_pct,
+                                     delta_voucher_pct))
+
+    @mcp.tool()
+    async def simulate_breakeven(ctx: Context, baseline: dict,
+                                 new_admin_fee_pct: str,
+                                 new_voucher_pct: str,
+                                 target_net_profit_idr: str,
+                                 avg_handling_pct: str = "2.20") -> dict:
+        """Simulasi GMV break-even untuk target laba bersih (string desimal)."""
+        return await _run(ctx, "simulate_breakeven", lambda t:
+            service.simulate_breakeven(t, baseline, new_admin_fee_pct,
+                                       new_voucher_pct, target_net_profit_idr,
+                                       avg_handling_pct))
+
+    @mcp.tool()
+    async def compile_benchmark_percentiles(ctx: Context, category_code: str,
+                                            metric_name: str,
+                                            tenant_ratios: dict) -> dict:
+        """Persentil benchmark zero-PII dari rasio pemanggil; wajib >=10 tenant (k-anonymity), nilai string desimal."""
+        return await _run(ctx, "compile_benchmark_percentiles", lambda t:
+            service.compile_benchmark_percentiles(t, category_code, metric_name,
+                                                  tenant_ratios))
+
+    @mcp.tool()
+    async def detect_missing_domains(ctx: Context,
+                                     submitted_domains: list[str] | None = None,
+                                     required_domains: list[str] | None = None,
+                                     use_persistent_pillars: bool = False) -> dict:
+        """Domain data yang belum terkirim; kosong/use_persistent_pillars menurunkan dari audit persisten pilar tenant."""
+        return await _run(ctx, "detect_missing_domains", lambda t:
+            service.detect_missing_domains(t, submitted_domains,
+                                           required_domains,
+                                           use_persistent_pillars))
+
+    @mcp.tool()
+    async def ingest_attachment_metadata(ctx: Context, domain_folder: str,
+                                         filename: str,
+                                         file_content_base64: str,
+                                         dkim_valid: bool,
+                                         spf_valid: bool) -> dict:
+        """Metadata lampiran base64 (hash+baris) sesudah DKIM/SPF; berkas mentah tidak disimpan."""
+        return await _run(ctx, "ingest_attachment_metadata", lambda t:
+            service.ingest_attachment_metadata(t, domain_folder, filename,
+                                               file_content_base64,
+                                               dkim_valid, spf_valid))
+
     return mcp
 
 

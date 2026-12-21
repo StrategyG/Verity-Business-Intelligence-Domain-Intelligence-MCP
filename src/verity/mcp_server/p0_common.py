@@ -391,17 +391,24 @@ class HardeningConfig:
 class ProductionGuard:
     """Rate limit + semaphore tool berat + metrics + log JSON, per pilar.
 
-    State in-memory per proses (cukup untuk satu instance; multi-instance
-    butuh store bersama — dicatat sebagai batasan). Log hanya memuat
-    timestamp, pilar, tenant ter-hash, method/tool, status, durasi ms;
-    tidak pernah tenant_id mentah, API key, atau isi payload/PII.
+    State default in-memory per proses; backend bersama opsional
+    (``VERITY_GUARD_STATE_BACKEND=file|postgres``, lihat guard_state)
+    membagi rate window/metrics/lease tool berat antar-instance.
+    Log hanya memuat timestamp, pilar, tenant ter-hash, method/tool,
+    status, durasi ms; tidak pernah tenant_id mentah, API key, atau
+    isi payload/PII.
     """
 
     def __init__(self, pillar: str, config: HardeningConfig | None = None,
-                 log_sink=None, clock=time.monotonic):
+                 log_sink=None, clock=time.monotonic, state_backend="env"):
         self.pillar = pillar
         self.config = config or HardeningConfig()
         self._clock = clock
+        if state_backend == "env":
+            from verity.mcp_server.guard_state import guard_state_from_env
+
+            state_backend = guard_state_from_env(pillar)
+        self._state = state_backend
         self._lock = threading.Lock()
         self._windows: dict[str, deque] = {}
         self._heavy_active: dict[str, int] = {}
@@ -449,13 +456,22 @@ class ProductionGuard:
             self._logger.info(json.dumps(record, ensure_ascii=False, sort_keys=True))
 
     def _bump(self, key: str, amount: int = 1) -> None:
+        if self._state is not None:
+            self._state.bump(key, amount)
+            return
         with self._lock:
             self.metrics[key] += amount
 
     def metrics_snapshot(self) -> dict:
-        with self._lock:
-            snap = dict(self.metrics)
-            snap["heavy_active"] = sum(self._heavy_active.values())
+        if self._state is not None:
+            snap = {key: 0 for key in self.metrics}
+            snap.update(self._state.metrics())
+        else:
+            with self._lock:
+                snap = dict(self.metrics)
+                snap["heavy_active"] = sum(self._heavy_active.values())
+        snap["guard_state_backend"] = (
+            type(self._state).__name__ if self._state is not None else "memory")
         snap.update({"pillar": self.pillar, "version": VERITY_VERSION,
                      "rate_limit_per_minute": self.config.rate_limit_per_minute,
                      "max_concurrent_heavy_tools": self.config.max_concurrent_heavy_tools})
@@ -465,6 +481,12 @@ class ProductionGuard:
     def check_rate_limit(self, tenant_id: str) -> None:
         limit = self.config.rate_limit_per_minute
         if limit <= 0:
+            return
+        if self._state is not None:
+            retry = self._state.check_rate(
+                tenant_hash(tenant_id), limit, time.time())
+            if retry is not None:
+                raise RateLimitExceededError(retry)
             return
         now = self._clock()
         key = tenant_hash(tenant_id)
@@ -479,10 +501,15 @@ class ProductionGuard:
             window.append(now)
 
     # --- batas konkurensi tool berat per tenant -------------------------------
-    def _acquire_heavy(self, tenant_id: str) -> None:
+    def _acquire_heavy(self, tenant_id: str):
         limit = self.config.max_concurrent_heavy_tools
         if limit <= 0:
-            return
+            return None
+        if self._state is not None:
+            lease = self._state.acquire_heavy(tenant_hash(tenant_id), limit)
+            if lease is None:
+                raise ConcurrencyLimitExceededError(limit)
+            return lease
         key = tenant_hash(tenant_id)
         with self._lock:
             active = self._heavy_active.get(key, 0)
@@ -490,9 +517,14 @@ class ProductionGuard:
                 self.metrics["concurrency_rejected_total"] += 1
                 raise ConcurrencyLimitExceededError(limit)
             self._heavy_active[key] = active + 1
+        return None
 
-    def _release_heavy(self, tenant_id: str) -> None:
+    def _release_heavy(self, tenant_id: str, lease=None) -> None:
         if self.config.max_concurrent_heavy_tools <= 0:
+            return
+        if self._state is not None:
+            if lease is not None:
+                self._state.release_heavy(tenant_hash(tenant_id), lease)
             return
         key = tenant_hash(tenant_id)
         with self._lock:
@@ -505,7 +537,7 @@ class ProductionGuard:
     @asynccontextmanager
     async def heavy_tool(self, tenant_id: str, tool: str):
         """Jalankan satu tool berat di bawah semaphore + log + metrics."""
-        self._acquire_heavy(tenant_id)
+        lease = self._acquire_heavy(tenant_id)
         self._bump("tool_calls_total")
         started = time.perf_counter()
         status = "ok"
@@ -516,7 +548,7 @@ class ProductionGuard:
             self._bump("tool_errors_total")
             raise
         finally:
-            self._release_heavy(tenant_id)
+            self._release_heavy(tenant_id, lease)
             self.log_event("tool_call", tenant_id=tenant_id, tool=tool,
                            status=status,
                            duration_ms=(time.perf_counter() - started) * 1000.0)

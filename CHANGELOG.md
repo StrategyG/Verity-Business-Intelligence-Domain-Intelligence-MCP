@@ -5,6 +5,24 @@ dicatat di berkas ini. Versi di sini adalah versi paket terpadu, satu sumber
 kebenaran di `verity.__version__` (dibaca `pyproject.toml` sebagai versi
 dinamis); angka komponen historis adalah penanda rilis lama.
 
+## Belum dirilis
+
+- Perbaikan celah produksi: laporan/state overlay (Compliance/Lead Risk/
+  Marketing/Swarm) persisten ke PostgreSQL di bawah RLS bila `DATABASE_URL`
+  terisi (migrasi 0010; tenant UUID terdaftar), selain itu store berkas.
+  Gateway membaca audit PostgreSQL Marketplace/Finance/Inventory sebagai
+  ringkasan `PARTIAL_PG_SUMMARY` jujur dan mendeteksi overlap periode/kunci
+  insiden lintas pilar tanpa deduksi yang dikarang. Swarm ber-schema
+  per-field untuk 17 tool dan `detect_missing_domains` menurunkan domain
+  dari audit persisten pilar tenant. ProductionGuard mendukung backend
+  state bersama opsional (`VERITY_GUARD_STATE_BACKEND=file|postgres`) untuk
+  rate limit/metrics/lease tool berat antar-instance.
+- Tetap NOT VERIFIED/BLOCKED: backend ChatGPT menunggu Restricted API key
+  pemilik akun; build image Docker (daemon tidak tersedia di VM
+  pengembangan); metering pay-per-call tetap in-memory per proses;
+  throughput CPU bersamaan terbatas GIL; tabel domain ternormalisasi
+  0006–0009 belum ditulis per-baris server (laporan/state di tabel 0010).
+
 ## v2.0.0 — 2026-12-21
 
 Overlay enterprise menjadi MCP server nyata (PR #9 + #10): delapan server
