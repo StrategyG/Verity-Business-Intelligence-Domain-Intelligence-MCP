@@ -153,6 +153,8 @@ class PostgresOverlayStore:
              json.dumps(state, ensure_ascii=False, sort_keys=True)))
         if self.namespace == "swarm":
             self._sync_swarm_state(conn, tenant_uuid, state)
+        if self.namespace == "dot_os":
+            self._sync_dot_os_state(conn, tenant_uuid, state)
 
     def _state_lock(self, conn, tenant_uuid: str) -> None:
         # Serialisasi baca-ubah-tulis state per (namespace, tenant) antar
@@ -425,6 +427,97 @@ class PostgresOverlayStore:
                 "WHERE source_job_id IS NOT NULL DO NOTHING",
                 (tenant_uuid, item.get("channel"), item.get("job_id"),
                  json.dumps(item.get("headers", []))))
+
+
+    def _sync_dot_os_state(self, conn, tenant_uuid, state: dict) -> None:
+        """Sinkronkan state Dot-OS ke tabel 0012-0013 (idempotent).
+
+        Trigger rules di-upsert per (tenant, trigger_code); log dispatch
+        append-only di-insert per transisi history (ON CONFLICT DO
+        NOTHING pada kunci unik migrasi 0013); verifikasi trust
+        append-only per evidence_hash; sertifikasi registry insert-only
+        (baris pertama menang, tenant tidak bisa menimpa modul partner).
+        """
+        for rule in (state.get("trigger_rules") or {}).values():
+            if not isinstance(rule, dict) or not rule.get("trigger_code"):
+                continue
+            conn.execute(
+                "INSERT INTO reverse_mcp_trigger_rules (tenant_id, "
+                "trigger_code, domain_source, min_impact_idr, max_sla_days, "
+                "cooldown_seconds, is_active) VALUES (%s,%s,%s,%s,%s,%s,%s) "
+                "ON CONFLICT (tenant_id, trigger_code) DO UPDATE SET "
+                "domain_source = EXCLUDED.domain_source, "
+                "min_impact_idr = EXCLUDED.min_impact_idr, "
+                "max_sla_days = EXCLUDED.max_sla_days, "
+                "cooldown_seconds = EXCLUDED.cooldown_seconds, "
+                "is_active = EXCLUDED.is_active, "
+                "updated_at = clock_timestamp()",
+                (tenant_uuid, rule["trigger_code"],
+                 rule.get("domain_source", ""), rule.get("min_impact_idr", "0"),
+                 rule.get("max_sla_days"), rule.get("cooldown_seconds", 3600),
+                 bool(rule.get("is_active", True))))
+        tickets = ((state.get("reverse_mcp") or {}).get("hitl_tickets")
+                   or {})
+        for incident_key, ticket in tickets.items():
+            if not isinstance(ticket, dict) or not ticket.get("fencing_token"):
+                continue
+            for event in ticket.get("history") or []:
+                conn.execute(
+                    "INSERT INTO reverse_mcp_dispatch_logs (tenant_id, "
+                    "trigger_code, domain_source, entity_ref, "
+                    "canonical_incident_key, fencing_token, hitl_status, "
+                    "impact_idr, proposed_action, message, "
+                    "advisory_disclaimer_attached, evidence_hash, actor_id) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    "ON CONFLICT (tenant_id, canonical_incident_key, "
+                    "fencing_token, hitl_status) DO NOTHING",
+                    (tenant_uuid, ticket.get("trigger_code", ""),
+                     ticket.get("domain_source", ""),
+                     ticket.get("entity_ref", ""), incident_key,
+                     int(ticket["fencing_token"]), event.get("status"),
+                     ticket.get("impact_idr", "0"),
+                     ticket.get("proposed_action", ""),
+                     ticket.get("message", ""),
+                     bool(ticket.get("advisory_disclaimer_attached")),
+                     event.get("evidence_hash")
+                     or ticket.get("evidence_hash", ""),
+                     event.get("actor_id")))
+        for row in state.get("trust_verifications") or []:
+            if not isinstance(row, dict) or not row.get("evidence_hash"):
+                continue
+            conn.execute(
+                "INSERT INTO dot_to_dot_trust_verifications (tenant_id, "
+                "counterparty_hash, domain_scope, trust_score, risk_tier, "
+                "advisory_disclaimer_attached, evidence_hash) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s) "
+                "ON CONFLICT (tenant_id, evidence_hash) DO NOTHING",
+                (tenant_uuid, row["counterparty_hash"], row["domain_scope"],
+                 row["trust_score"], row["risk_tier"],
+                 bool(row.get("advisory_disclaimer_attached")),
+                 row["evidence_hash"]))
+        for record in (state.get("certifications") or {}).values():
+            if not isinstance(record, dict) or not record.get("module_code"):
+                continue
+            gates = record.get("gates") or {}
+            conn.execute(
+                "INSERT INTO verified_mcp_registry_certifications "
+                "(module_code, version, partner_name, gate_zero_float, "
+                "gate_rls_zero_secret, gate_uu_pdp_pii, "
+                "gate_evidence_guard_v2, gate_usage_metering, "
+                "certification_status, revenue_share_creator_pct, "
+                "revenue_share_platform_pct, certificate_hash) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                "ON CONFLICT (module_code, version) DO NOTHING",
+                (record["module_code"], record["version"],
+                 record["partner_name"], bool(gates.get("gate_zero_float")),
+                 bool(gates.get("gate_rls_zero_secret")),
+                 bool(gates.get("gate_uu_pdp_pii")),
+                 bool(gates.get("gate_evidence_guard_v2")),
+                 bool(gates.get("gate_usage_metering")),
+                 record.get("certification_status", "PENDING"),
+                 record.get("revenue_share_creator_pct", "70.00"),
+                 record.get("revenue_share_platform_pct", "30.00"),
+                 record["certificate_hash"]))
 
     def save_benchmark(self, tenant_id: str, result: dict) -> None:
         """Persistensikan persentil benchmark (k-anonymity ditegakkan domain)."""

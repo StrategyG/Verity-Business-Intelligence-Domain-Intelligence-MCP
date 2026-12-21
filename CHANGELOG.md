@@ -7,6 +7,22 @@ dinamis); angka komponen historis adalah penanda rilis lama.
 
 ## Belum dirilis
 
+- Dot-OS + Reverse-MCP overlay v2.1 (branch `feat/dot-os-reverse-mcp`,
+  tanpa bump versi): satu server MCP baru port 8080 (9 tool kemampuan
+  baru: peta kemampuan, what-if briefing baseline eksplisit, trigger
+  Reverse-MCP + HITL fencing sekali pakai persisten, verifikasi HMAC,
+  trust B2B hash-only, registry sertifikasi atestasi mandiri) dengan
+  kontrak auth/ProductionGuard yang sama, migrasi 0012+0013
+  (RLS + append-only REVOKE; draf 0012 zip yang menabrak tabel 0009
+  ditulis ulang), sinkronisasi state ke tabel 0012+0013 pada jalur
+  `DATABASE_URL`, compose/entrypoint/console script. Duplikat zip
+  (pulse/queue Gateway, marketing engine, self-healing/benchmark,
+  registri agen 35 nama konseptual vs katalog swarm kanonis 44 tool
+  unik) dinyatakan pustaka/legacy terpetakan ke server existing, bukan
+  kemampuan baru. Batas: tidak ada pengiriman keluar
+  email/WhatsApp/webhook; sertifikasi bukan audit independen; bukan
+  klaim production-ready.
+
 - Perbaikan celah produksi: laporan/state overlay (Compliance/Lead Risk/
   Marketing/Swarm) persisten ke PostgreSQL di bawah RLS bila `DATABASE_URL`
   terisi (migrasi 0010; tenant UUID terdaftar), selain itu store berkas.

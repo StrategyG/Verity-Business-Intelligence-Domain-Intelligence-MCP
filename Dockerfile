@@ -29,8 +29,10 @@ RUN pip install --no-cache-dir -e . \
 USER verity
 VOLUME ["/data"]
 
-# 8000 Marketplace, 8010 Finance, 8020 Inventory (satu pilar per container).
-EXPOSE 8000 8010 8020
+# Satu pilar per container: 8000 Marketplace, 8010 Finance, 8020 Inventory,
+# 8030 Gateway, 8040 Compliance, 8050 Lead Risk, 8060 Marketing, 8070 Swarm,
+# 8080 Dot-OS + Reverse-MCP.
+EXPOSE 8000 8010 8020 8030 8040 8050 8060 8070 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('VERITY_MCP_PORT','8000'), timeout=4)" || exit 1

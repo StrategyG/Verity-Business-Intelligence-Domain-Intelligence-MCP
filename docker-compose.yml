@@ -151,6 +151,29 @@ services:
     volumes:
       - swarm_data:/data
 
+  # Dot-OS + Reverse-MCP: satu server baru (what-if briefing, trigger/HITL
+  # persisten, trust B2B, registry sertifikasi atestasi mandiri).
+  # Pengiriman keluar email/WA/webhook TIDAK dilakukan server.
+  dot_os:
+    <<: *mcp-common
+    container_name: verity_dot_os_mcp
+    environment:
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      DATABASE_URL: ${DATABASE_URL:-}
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: dot_os
+      VERITY_MCP_PORT: "8080"
+      VERITY_DOT_OS_MCP_PORT: "8080"
+      # Opsional di dev; wajib >=16 karakter bila APP_ENV=production.
+      VERITY_REVERSE_MCP_WEBHOOK_SECRET: ${VERITY_REVERSE_MCP_WEBHOOK_SECRET:-}
+      APP_ENV: ${APP_ENV:-development}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - dot_os_data:/data
+
   # REST API lama (bukan MCP): hanya jalan bila profile diaktifkan eksplisit,
   # mis. `docker compose --profile rest up api`.
   api:
@@ -169,7 +192,7 @@ services:
       - marketplace_data:/data
 
   # PostgreSQL opsional untuk jalur DATABASE_URL. Initdb memasang skema
-  # 0001-0011 berurutan pada volume kosong; database yang sudah ada
+  # 0001-0013 berurutan pada volume kosong; database yang sudah ada
   # menerapkan migrasi baru secara manual oleh operator.
   postgres:
     profiles: ["postgres"]
@@ -194,6 +217,8 @@ services:
       - ./alembic/versions/0009_v2_self_healing_mcp6_and_rls.sql:/docker-entrypoint-initdb.d/09_self_healing.sql:ro
       - ./alembic/versions/0010_overlay_reports_and_shared_guard_state.sql:/docker-entrypoint-initdb.d/10_overlay_guard.sql:ro
       - ./alembic/versions/0011_metering_shared_and_normalized_overlay.sql:/docker-entrypoint-initdb.d/11_metering_normalized.sql:ro
+      - ./alembic/versions/0012_verity_dot_os_layer_and_rls.sql:/docker-entrypoint-initdb.d/12_dot_os.sql:ro
+      - ./alembic/versions/0013_reverse_mcp_triggers_and_logs.sql:/docker-entrypoint-initdb.d/13_reverse_mcp.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U verity_admin -d verity_bi"]
       interval: 5s
@@ -209,4 +234,5 @@ volumes:
   lead_risk_data:
   marketing_data:
   swarm_data:
+  dot_os_data:
   pgdata:

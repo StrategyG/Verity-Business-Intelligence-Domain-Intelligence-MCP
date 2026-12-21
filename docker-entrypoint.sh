@@ -1,8 +1,8 @@
 #!/bin/sh
 # Entrypoint artefak deploy Verity MCP.
 # Pilar dipilih via VERITY_PILLAR: marketplace (default) | finance | inventory | gateway |
-# compliance | lead_risk | marketing | swarm | rest
-# Port: VERITY_MCP_PORT bila diset, selain itu default pilar (8000/8010/8020/8030/8040/8050/8060/8070).
+# compliance | lead_risk | marketing | swarm | dot_os | rest
+# Port: VERITY_MCP_PORT bila diset, selain itu default pilar (8000/8010/8020/8030/8040/8050/8060/8070/8080).
 # Gateway membaca audit persisten ketiga pilar read-only dari VERITY_DATA_DIR
 # (override root per pilar VERITY_*_DATA_DIR untuk volume terpisah).
 # Tanpa kredensial tenant (VERITY_API_KEYS_JSON atau pasangan VERITY_TENANT_ID/
@@ -44,12 +44,16 @@ case "$PILLAR" in
     MODULE="verity_swarm.mcp_server.server"
     DEFAULT_PORT=8070
     ;;
+  dot_os)
+    MODULE="verity_dot_os.mcp_server.server"
+    DEFAULT_PORT=8080
+    ;;
   rest)
     # REST API lama (bukan MCP) — tetap didukung eksplisit, bukan default.
     exec uvicorn verity.api.main:app --host 0.0.0.0 --port "${VERITY_MCP_PORT:-8000}"
     ;;
   *)
-    echo "ERR_CONFIG: VERITY_PILLAR harus marketplace|finance|inventory|gateway|compliance|lead_risk|marketing|swarm|rest, bukan '$PILLAR'." >&2
+    echo "ERR_CONFIG: VERITY_PILLAR harus marketplace|finance|inventory|gateway|compliance|lead_risk|marketing|swarm|dot_os|rest, bukan '$PILLAR'." >&2
     exit 64
     ;;
 esac

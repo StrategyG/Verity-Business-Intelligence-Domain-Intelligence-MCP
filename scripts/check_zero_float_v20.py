@@ -4,7 +4,7 @@ import ast
 import pathlib
 import sys
 
-TARGET_PACKAGES = ("verity_compliance", "verity_lead_risk", "verity_marketing", "verity_swarm")
+TARGET_PACKAGES = ("verity_compliance", "verity_lead_risk", "verity_marketing", "verity_swarm", "verity_dot_os")
 
 
 def scan_directory(src_dir: pathlib.Path) -> tuple[int, list[str]]:
@@ -35,4 +35,4 @@ if __name__ == "__main__":
         for v in violations:
             print("  -", v)
         sys.exit(1)
-    print(f"ZERO-FLOAT v2.0.0 OVERLAY PASSED: {scanned} files across MCP #4-#6 & 14-Agent Swarm verified with 0 float violations.")
+    print(f"ZERO-FLOAT OVERLAY PASSED: {scanned} files across MCP #4-#6, 14-Agent Swarm & Dot-OS/Reverse-MCP verified with 0 float violations.")
