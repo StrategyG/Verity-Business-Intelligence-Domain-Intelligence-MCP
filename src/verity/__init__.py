@@ -5,4 +5,4 @@ pyproject membaca versi dari atribut ini (setuptools dynamic), dan
 serverInfo ketiga pilar + __version__ paket komponen mengimpornya.
 """
 
-__version__ = "0.10.0"
+__version__ = "2.0.0"
