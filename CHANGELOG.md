@@ -7,6 +7,11 @@ dinamis); angka komponen historis adalah penanda rilis lama.
 
 ## Belum dirilis
 
+- Konsistensi rule-version Marketplace: provenance/report tidak lagi
+  hardcode nama paket rule (`shopee_id_v2026_12`); keduanya diturunkan dari
+  versi rule fee yang benar-benar dipakai menghitung finding
+  (`FeeRule.version`, mis. `shopee_id_v2026_01a`), sama dengan
+  `rule_version_ref` finding. Angka golden tidak berubah.
 - Kesiapan pilot produksi: `scripts/pilot_readiness_check.py` (pilot deploy
   lokal 9 server port terisolasi + E2E sintetis 2.000 order angka cocok
   hitung independen + isolasi tenant), drill backup/restore PostgreSQL

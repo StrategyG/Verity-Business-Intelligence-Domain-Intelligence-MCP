@@ -153,7 +153,7 @@ def audit_from_parsed_reports(
         store_ad_spend_idr=store_ad_spend_idr,
         include_quarantined=include_quarantined,
     )
-    bundle = generate_locked_audit_bundle(rec, pnl, rule_version="shopee_id_v2026_12")
+    bundle = generate_locked_audit_bundle(rec, pnl)
 
     out: dict[str, Any] = {
         "ingest": {
@@ -178,6 +178,8 @@ def audit_from_parsed_reports(
             "pending_escrow_count": rec["pending_escrow_count"],
             "leakage_count": rec["leakage_count"],
             "total_leakage_idr": f"{rec['total_leakage_idr']:.2f}",
+            "rule_version": rec.get("rule_version"),
+            "rule_versions": rec.get("rule_versions", []),
             "findings": [
                 {
                     "order_sn": f.order_sn,

@@ -151,7 +151,7 @@ class TestMarketplaceP0(unittest.TestCase):
         self.assertEqual(rec["total_leakage_idr"], "16000.00")
         self.assertEqual(rec["completeness_status"], "COMPLETE")
         self.assertEqual(rec["provenance"]["store_ad_spend_idr"], "10000.00")
-        self.assertEqual(rec["provenance"]["rule_version"], "shopee_id_v2026_12")
+        self.assertEqual(rec["provenance"]["rule_version"], "shopee_id_v2026_01a")
         for report_type in ("orders", "settlements", "sku_cogs"):
             ds = rec["provenance"]["datasets"][report_type]
             self.assertEqual(len(ds["idempotency_hash"]), 64)
