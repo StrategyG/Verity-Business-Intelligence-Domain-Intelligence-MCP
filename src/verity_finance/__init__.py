@@ -1,1 +1,5 @@
-"""Verity Finance MCP v0.1."""
+"""Verity Finance MCP — bagian dari paket terpadu Verity (versi satu sumber)."""
+
+from verity import __version__
+
+__all__ = ["__version__"]

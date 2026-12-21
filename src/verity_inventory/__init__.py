@@ -1,2 +1,5 @@
-"""Verity Inventory MCP (MCP #3) v0.1.0."""
-__version__ = "0.1.0"
+"""Verity Inventory MCP — bagian dari paket terpadu Verity (versi satu sumber)."""
+
+from verity import __version__
+
+__all__ = ["__version__"]

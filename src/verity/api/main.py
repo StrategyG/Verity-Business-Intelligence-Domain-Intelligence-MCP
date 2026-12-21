@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
+from verity import __version__ as VERITY_VERSION
 from verity.api.auth import ApiKeyAuthenticator, UnauthorizedTenantError
 from verity.db.lease_lock import LockConflictError
 from verity.db.repositories import InMemoryAuditStore, PostgresAuditRepository
@@ -15,8 +16,8 @@ from verity.ingest.schema_validator import SchemaDriftError
 
 app = FastAPI(
     title="Verity Business Intelligence API",
-    version="0.6.0",
-    description="Deterministic Marketplace Profit & Leakage Auditor (v0.6 GitHub-Ready Release)",
+    version=VERITY_VERSION,
+    description="Deterministic Marketplace Profit & Leakage Auditor",
 )
 
 WEB_UI_PATH = Path(__file__).resolve().parent / "web_ui.html"
@@ -37,7 +38,7 @@ async def require_authenticated_tenant(x_api_key: str | None = Header(default=No
 async def health_check():
     return {
         "status": "ok",
-        "version": "0.6.0",
+        "version": VERITY_VERSION,
         "engine": "deterministic-decimal",
         "persistence": "postgresql-rls-full" if _PG_REPO is not None else "in-memory-fallback",
     }

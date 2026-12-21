@@ -1,4 +1,6 @@
-"""Unified Executive Briefing MCP Gateway v0.2 (Header Auth + JSON-RPC 2.0 MCP Protocol Ready)."""
+"""Unified Executive Briefing MCP Gateway (Header Auth + JSON-RPC 2.0 MCP Protocol Ready)."""
+
+from verity import __version__ as VERITY_VERSION
 from typing import Any, Optional
 
 from verity_gateway.core.auth_context import (
@@ -133,7 +135,7 @@ class ExecutiveGatewayService:
                 "id": req_id,
                 "result": {
                     "protocolVersion": "2025-03-26",
-                    "serverInfo": {"name": "verity-executive-gateway", "version": "0.2.0"},
+                    "serverInfo": {"name": "verity-executive-gateway", "version": VERITY_VERSION},
                     "capabilities": {"tools": {}},
                 },
             }
