@@ -10,8 +10,10 @@ envelope/QA gate), antrean HITL, recovery ledger, schema-drift canary,
 what-if simulator, benchmark k-anonymity, deteksi domain hilang, dan
 metadata ingest lampiran (base64, berkas mentah tidak disimpan).
 State HITL/recovery/canary persisten tenant-scoped (store berkas namespace
-``swarm``, atau PostgreSQL RLS migrasi 0010 bila ``DATABASE_URL`` terisi)
-sehingga tahan restart dan terisolasi per tenant. ``detect_missing_domains``
+``swarm``, atau PostgreSQL RLS migrasi 0010+0011 bila ``DATABASE_URL``
+terisi) sehingga tahan restart dan terisolasi per tenant; baca-ubah-tulis
+state terserialisasi antar-proses (advisory lock PostgreSQL / flock berkas)
+dan disinkronkan ke tabel domain HITL/recovery/schema-drift. ``detect_missing_domains``
 dapat menurunkan domain terkirim dari audit persisten pilar tenant.
 Batas jujur: katalog agen adalah registri allowlist, bukan 14 agen yang
 berjalan otonom; benchmark tetap menerima rasio dari pemanggil karena
@@ -51,8 +53,9 @@ class SwarmService:
         self.store = store or overlay_store(self.namespace, environ=environ)
 
     # --- state persisten tenant -------------------------------------------------
-    def _load(self, tenant_id: str):
-        state = self.store.get_state(tenant_id)
+    def _load(self, tenant_id: str, state: dict | None = None):
+        if state is None:
+            state = self.store.get_state(tenant_id)
         orch = SwarmOrchestrator()
         orch._hitl_queue = {
             k: {**v, "estimated_impact_idr": Decimal(v["estimated_impact_idr"])}
@@ -77,7 +80,8 @@ class SwarmService:
         canary._quarantine_queue = list(canary_state.get("quarantine", []))
         return state, orch, ledger, canary
 
-    def _save(self, tenant_id, state, orch, ledger, canary) -> None:
+    @staticmethod
+    def _dump(state, orch, ledger, canary) -> None:
         state["hitl_queue"] = serialize(orch._hitl_queue)
         state["audit_log"] = serialize(orch._audit_log)
         state["recovery_tickets"] = serialize(ledger._tickets)
@@ -86,7 +90,23 @@ class SwarmService:
             "version": canary._version,
             "quarantine": canary._quarantine_queue,
         }
-        self.store.save_state(tenant_id, state)
+
+    def _transact(self, tenant_id, fn):
+        """Baca-ubah-tulis state dalam satu transaksi store terkunci.
+
+        PostgreSQL: advisory lock per (namespace, tenant) dalam transaksi
+        yang sama. Berkas: flock per tenant. Dua penulis bersamaan tidak
+        kehilangan update; kegagalan fn membatalkan tulisan.
+        """
+        holder = {}
+
+        def _mut(state):
+            _, orch, ledger, canary = self._load(tenant_id, state)
+            holder["result"] = fn(orch, ledger, canary)
+            self._dump(state, orch, ledger, canary)
+
+        self.store.update_state(tenant_id, _mut)
+        return holder["result"]
 
     # --- katalog & validasi (stateless) -----------------------------------------
     def list_swarm_agents(self, tenant_id: str) -> dict:
@@ -126,69 +146,73 @@ class SwarmService:
             raise ValueError("ERR_VALIDATION_FAILED: locked_metrics harus object maks 100 entri.")
         metrics = {req_str(k, "metric_name", 100): dec(v, k)
                    for k, v in locked_metrics.items()}
-        state, orch, ledger, canary = self._load(tenant_id)
-        ok, reason = orch.qa_critic_gate(
-            opt_str(narrative, "narrative", 8000), metrics)
-        self._save(tenant_id, state, orch, ledger, canary)
+        ok, reason = self._transact(
+            tenant_id, lambda orch, ledger, canary: orch.qa_critic_gate(
+                opt_str(narrative, "narrative", 8000), metrics))
         return {"verified": ok, "reason": reason}
 
     # --- HITL persisten -----------------------------------------------------------
     def enqueue_hitl_action(self, tenant_id, idempotency_key, agent_name,
                             action_type, estimated_impact_idr) -> dict:
-        state, orch, ledger, canary = self._load(tenant_id)
-        entry = orch.enqueue_hitl_action(
-            tenant_id, req_str(idempotency_key, "idempotency_key", 128),
-            req_str(agent_name, "agent_name", 100),
-            req_str(action_type, "action_type", 200),
-            dec(estimated_impact_idr, "estimated_impact_idr"))
-        self._save(tenant_id, state, orch, ledger, canary)
+        entry = self._transact(
+            tenant_id, lambda orch, ledger, canary: orch.enqueue_hitl_action(
+                tenant_id, req_str(idempotency_key, "idempotency_key", 128),
+                req_str(agent_name, "agent_name", 100),
+                req_str(action_type, "action_type", 200),
+                dec(estimated_impact_idr, "estimated_impact_idr")))
         return serialize(entry)
 
     def approve_hitl_action(self, tenant_id, idempotency_key, fencing_token,
                             approver) -> dict:
-        state, orch, ledger, canary = self._load(tenant_id)
-        entry = orch.approve_and_dispatch_hitl(
-            tenant_id, req_str(idempotency_key, "idempotency_key", 128),
-            req_str(fencing_token, "fencing_token", 128),
-            req_str(approver, "approver", 200))
-        self._save(tenant_id, state, orch, ledger, canary)
+        entry = self._transact(
+            tenant_id,
+            lambda orch, ledger, canary: orch.approve_and_dispatch_hitl(
+                tenant_id, req_str(idempotency_key, "idempotency_key", 128),
+                req_str(fencing_token, "fencing_token", 128),
+                req_str(approver, "approver", 200)))
         return serialize(entry)
 
     # --- recovery ledger persisten ------------------------------------------------
     def register_recovery_ticket(self, tenant_id, claim_reference_no,
                                  claimed_amount_idr) -> dict:
-        state, orch, ledger, canary = self._load(tenant_id)
         ref = req_str(claim_reference_no, "claim_reference_no", 128)
-        existing = ledger._tickets.get(ref)
-        if existing is not None and existing.tenant_id == tenant_id:
-            return {**serialize(existing), "idempotent_replay": True}
-        ticket = ledger.register_ticket(
-            tenant_id, ref, dec(claimed_amount_idr, "claimed_amount_idr"))
-        self._save(tenant_id, state, orch, ledger, canary)
-        return serialize(ticket)
+        amount = dec(claimed_amount_idr, "claimed_amount_idr")
+
+        def _fn(orch, ledger, canary):
+            existing = ledger._tickets.get(ref)
+            if existing is not None and existing.tenant_id == tenant_id:
+                return {**serialize(existing), "idempotent_replay": True}
+            return serialize(ledger.register_ticket(tenant_id, ref, amount))
+
+        return self._transact(tenant_id, _fn)
 
     def transition_recovery_ticket(self, tenant_id, claim_reference_no, new_state,
                                    fencing_token, recovered_amount_idr=None,
                                    bank_mutation_ref=None) -> dict:
-        state, orch, ledger, canary = self._load(tenant_id)
         ref = req_str(claim_reference_no, "claim_reference_no", 128)
-        ticket = ledger._tickets.get(ref)
-        if ticket is None or ticket.tenant_id != tenant_id:
-            raise ValueError("ERR_NOT_FOUND: tiket recovery tidak ditemukan untuk tenant ini.")
         try:
             target = RecoveryState(req_str(new_state, "new_state", 40))
         except ValueError as exc:
             raise ValueError(
                 f"ERR_VALIDATION_FAILED: new_state harus salah satu "
                 f"{[s.value for s in RecoveryState]}.") from exc
-        updated = ledger.transition(
-            ref, target, req_str(fencing_token, "fencing_token", 128),
-            recovered_amount=(dec(recovered_amount_idr, "recovered_amount_idr")
-                              if recovered_amount_idr is not None else None),
-            bank_mutation_ref=(req_str(bank_mutation_ref, "bank_mutation_ref", 128)
-                               if bank_mutation_ref else None))
-        self._save(tenant_id, state, orch, ledger, canary)
-        return serialize(updated)
+        token = req_str(fencing_token, "fencing_token", 128)
+        recovered = (dec(recovered_amount_idr, "recovered_amount_idr")
+                     if recovered_amount_idr is not None else None)
+        bank_ref = (req_str(bank_mutation_ref, "bank_mutation_ref", 128)
+                    if bank_mutation_ref else None)
+
+        def _fn(orch, ledger, canary):
+            ticket = ledger._tickets.get(ref)
+            if ticket is None or ticket.tenant_id != tenant_id:
+                raise ValueError(
+                    "ERR_NOT_FOUND: tiket recovery tidak ditemukan untuk "
+                    "tenant ini.")
+            return serialize(ledger.transition(
+                ref, target, token, recovered_amount=recovered,
+                bank_mutation_ref=bank_ref))
+
+        return self._transact(tenant_id, _fn)
 
     def recovery_telemetry(self, tenant_id) -> dict:
         _, _, ledger, _ = self._load(tenant_id)
@@ -199,25 +223,30 @@ class SwarmService:
         if not isinstance(headers, list) or len(headers) > 500 or \
                 not all(isinstance(h, str) for h in headers):
             raise ValueError("ERR_VALIDATION_FAILED: headers harus list string maks 500.")
-        state, orch, ledger, canary = self._load(tenant_id)
-        alert = canary.validate_headers(
-            req_str(source_channel, "source_channel", 64), headers,
-            req_str(job_id, "job_id", 128))
-        self._save(tenant_id, state, orch, ledger, canary)
-        return {"rule_pack_version": canary.rule_pack_version,
-                "alert": serialize(alert) if alert else None,
-                "status": "QUARANTINED" if alert else "OK"}
+        channel = req_str(source_channel, "source_channel", 64)
+        job = req_str(job_id, "job_id", 128)
+
+        def _fn(orch, ledger, canary):
+            alert = canary.validate_headers(channel, headers, job)
+            return {"rule_pack_version": canary.rule_pack_version,
+                    "alert": serialize(alert) if alert else None,
+                    "status": "QUARANTINED" if alert else "OK"}
+
+        return self._transact(tenant_id, _fn)
 
     def hot_reload_rule_pack(self, tenant_id, source_channel, additional_headers) -> dict:
         if not isinstance(additional_headers, list) or len(additional_headers) > 500 or \
                 not all(isinstance(h, str) for h in additional_headers):
             raise ValueError("ERR_VALIDATION_FAILED: additional_headers harus list string maks 500.")
-        state, orch, ledger, canary = self._load(tenant_id)
-        replayed = canary.hot_reload_rule_pack(
-            req_str(source_channel, "source_channel", 64), set(additional_headers))
-        self._save(tenant_id, state, orch, ledger, canary)
-        return {"rule_pack_version": canary.rule_pack_version,
-                "replayed_job_ids": replayed}
+        channel = req_str(source_channel, "source_channel", 64)
+        extra = set(additional_headers)
+
+        def _fn(orch, ledger, canary):
+            replayed = canary.hot_reload_rule_pack(channel, extra)
+            return {"rule_pack_version": canary.rule_pack_version,
+                    "replayed_job_ids": replayed}
+
+        return self._transact(tenant_id, _fn)
 
     # --- kalkulasi stateless --------------------------------------------------------
     def _baseline(self, baseline) -> WhatIfBaseline:
@@ -258,6 +287,8 @@ class SwarmService:
         result = ZeroPiiBenchmarkEngine().compile_percentiles(
             req_str(category_code, "category_code", 64),
             req_str(metric_name, "metric_name", 100), ratios)
+        if hasattr(self.store, "save_benchmark"):
+            self.store.save_benchmark(tenant_id, serialize(result))
         return serialize(result)
 
     def _persistent_domains(self, tenant_id) -> dict:

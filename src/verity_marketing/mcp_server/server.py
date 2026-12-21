@@ -14,7 +14,8 @@ from decimal import Decimal
 
 from verity.api.auth import ApiKeyAuthenticator
 from verity.mcp_server.overlay_common import (
-    OverlayReportService, dec, item_list, opt_str, req_str, serialize,
+    OverlayReportService, dec, item_list, opt_str, parse_date, req_str,
+    serialize,
 )
 from verity.mcp_server.p0_common import (
     HardeningConfig, ProductionGuard, VERITY_VERSION, resolve_tenant,
@@ -34,7 +35,8 @@ class MarketingService(OverlayReportService):
         self.auditor = MarketingProfitAuditor()
 
     def audit_marketing_profit(self, tenant_id: str, total_store_gmv: str,
-                               campaigns=None) -> dict:
+                               campaigns=None, audit_period_start=None,
+                               audit_period_end=None) -> dict:
         records = [AdCampaignRecord(
             campaign_id=req_str(c.get("campaign_id"), "campaign_id", 64),
             channel=req_str(c.get("channel"), "channel", 32),
@@ -54,7 +56,36 @@ class MarketingService(OverlayReportService):
         payload = serialize(report)
         payload["stateless_calculation"] = True
         payload["input_counts"] = {"campaigns": len(records)}
-        return self.save_report(tenant_id, payload)
+        period_start = period_end = None
+        if audit_period_start or audit_period_end:
+            if not (audit_period_start and audit_period_end):
+                raise ValueError(
+                    "ERR_VALIDATION_FAILED: audit_period_start dan "
+                    "audit_period_end harus diisi berpasangan.")
+            period_start = parse_date(audit_period_start,
+                                      "audit_period_start")
+            period_end = parse_date(audit_period_end, "audit_period_end")
+            if period_end < period_start:
+                raise ValueError(
+                    "ERR_VALIDATION_FAILED: audit_period_end sebelum "
+                    "audit_period_start.")
+            payload["audit_period_start"] = period_start.isoformat()
+            payload["audit_period_end"] = period_end.isoformat()
+        normalized = {
+            "period_start": period_start.isoformat() if period_start else None,
+            "period_end": period_end.isoformat() if period_end else None,
+            "campaigns": [{
+                "campaign_id": r.campaign_id, "channel": r.channel,
+                "sku_code": r.sku_code, "ad_spend": str(r.ad_spend),
+                "attributed_gmv": str(r.attributed_gmv),
+                "affiliate_commission": str(r.affiliate_commission),
+                "voucher_subsidy": str(r.voucher_subsidy),
+                "cogs_and_packaging": str(r.cogs_and_packaging),
+                "platform_fee": str(r.platform_fee),
+                "days_of_stock_cover": str(r.days_of_stock_cover),
+            } for r in records],
+        }
+        return self.save_report(tenant_id, payload, normalized=normalized)
 
     def render_briefing(self, tenant_id: str, audit_run_id: str,
                         candidate_narrative: str) -> dict:
@@ -113,11 +144,15 @@ def create_server(service: MarketingService, host: str = "127.0.0.1",
 
     @mcp.tool()
     async def audit_marketing_profit(ctx: Context, total_store_gmv: str,
-                                     campaigns: list[dict] | None = None) -> dict:
-        """Audit kebocoran belanja iklan dari parameter kampanye (stockout burn, ROAS ilusi, double-dip afiliasi); laporan tersimpan tenant-scoped."""
+                                     campaigns: list[dict] | None = None,
+                                     audit_period_start: str | None = None,
+                                     audit_period_end: str | None = None) -> dict:
+        """Audit kebocoran belanja iklan dari parameter kampanye (stockout burn, ROAS ilusi, double-dip afiliasi); laporan tersimpan tenant-scoped; periode audit opsional untuk baris ternormalisasi PostgreSQL."""
         tenant_id = await resolve_tenant(service.auth, ctx)
         return await guard.run_tool(tenant_id, "audit_marketing_profit", lambda:
-            service.audit_marketing_profit_async(tenant_id, total_store_gmv, campaigns))
+            service.audit_marketing_profit_async(
+                tenant_id, total_store_gmv, campaigns,
+                audit_period_start, audit_period_end))
 
     @mcp.tool()
     async def get_marketing_report(ctx: Context, audit_run_id: str) -> dict:

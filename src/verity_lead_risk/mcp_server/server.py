@@ -23,6 +23,7 @@ from verity.mcp_server.p0_common import (
     HardeningConfig, ProductionGuard, VERITY_VERSION, resolve_tenant,
     run_pillar_server,
 )
+from verity_compliance.core.decimal_math import salted_hash
 from verity_lead_risk.domain.underwriter import (
     B2BProspectApplication, BankMutationEntry, LeadRiskFinding,
     LeadRiskUnderwriter, LeadUnderwritingReport,
@@ -84,7 +85,23 @@ class LeadRiskService(OverlayReportService):
         report = self.underwriter.evaluate(tenant_id, app, set(hashes))
         payload = serialize(report)
         payload["stateless_calculation"] = True
-        return self.save_report(tenant_id, payload)
+        normalized = {
+            "application": {
+                "prospect_code": app.prospect_code,
+                "entity_type": app.entity_type,
+                "has_nib": app.has_nib,
+                "has_uu_pdp_consent": app.has_uu_pdp_consent,
+                "requested_credit_limit": str(app.requested_credit_limit),
+            },
+            "mutations": [{
+                "txn_id": m.txn_id, "timestamp": m.timestamp.isoformat(),
+                "direction": m.direction, "amount": str(m.amount),
+                # Nama counterparty tidak disimpan mentah; hanya hash.
+                "counterparty_hash": salted_hash(m.counterparty_name),
+                "is_own_account_sweep": m.is_own_account_sweep,
+            } for m in mutations],
+        }
+        return self.save_report(tenant_id, payload, normalized=normalized)
 
     def render_briefing(self, tenant_id: str, scorecard_id: str,
                         candidate_narrative: str) -> dict:

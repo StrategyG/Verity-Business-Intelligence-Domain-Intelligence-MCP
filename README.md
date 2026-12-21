@@ -172,7 +172,12 @@ Marketplace, Finance, Inventory, dan Gateway berbagi guard produksi yang sama
   `VERITY_GUARD_SHARED_STATE_DIR`, satu host/volume, flock) atau
   `=postgres` (+ `DATABASE_URL`, migrasi 0010) — rate window, metrics, dan
   lease tool berat (kedaluwarsa 300 dtk) dibagi antar-instance, hanya hash
-  tenant yang disimpan. Metering pay-per-call pilar tetap in-memory per
+  tenant yang disimpan. Metering pay-per-call Finance/Inventory/Gateway
+  juga mendukung backend bersama opsional
+  `VERITY_METERING_STATE_BACKEND=file` (+
+  `VERITY_METERING_SHARED_STATE_DIR`) atau `=postgres` (+ `DATABASE_URL`,
+  migrasi 0011): hard cap ditegakkan dalam transaksi yang sama dengan
+  increment, hanya hash tenant yang disimpan, default tetap in-memory per
   proses. Throughput CPU bersamaan tetap terbatas GIL Python (request
   ringan tidak terblokir berkat threadpool, throughput reconcile bersamaan
   tidak naik).
@@ -186,15 +191,24 @@ Swarm 8070. Domain overlay adalah kalkulasi dari parameter, bukan ingest
 berkas dataset: tool menerima parameter tervalidasi (NPWP/rekening/nomor
 izin hanya last4), laporan tersimpan tenant-scoped untuk dibaca ulang dan
 briefing EvidenceGuard: store berkas secara default, atau PostgreSQL di
-bawah RLS (migrasi 0010) bila `DATABASE_URL` terisi dan tenant adalah UUID
-terdaftar. Swarm: katalog 14 agen adalah registri allowlist deterministik,
-bukan agen otonom yang berjalan; state HITL/recovery/canary persisten
-tenant-scoped (berkas/PostgreSQL); 17 tool-nya ber-schema per-field;
+bawah RLS (migrasi 0010+0011) bila `DATABASE_URL` terisi dan tenant adalah
+UUID terdaftar. Pada jalur PostgreSQL, baris ternormalisasi juga ditulis
+ke tabel domain 0006–0009 dalam transaksi yang sama dan idempotent:
+findings/snapshot SLA/listing/pajak Compliance, aplikasi/mutasi/scorecard
+Lead Risk, ad-spend Marketing (+ run/findings bila `audit_period_start`/
+`audit_period_end` diberikan — periode tidak dikarang), serta antrean
+HITL/recovery/schema-drift Swarm dari state. Swarm: katalog 14 agen adalah
+registri allowlist deterministik, bukan agen otonom yang berjalan; state
+HITL/recovery/canary persisten tenant-scoped (berkas/PostgreSQL) dengan
+baca-ubah-tulis terserialisasi antar-proses (advisory lock PostgreSQL /
+flock berkas); 17 tool-nya ber-schema per-field;
 `detect_missing_domains` dapat menurunkan domain terkirim dari audit
-persisten pilar tenant. Batasan jujur: tabel domain ternormalisasi
-0006–0009 belum ditulis per-baris oleh server (laporan/state masuk tabel
-0010), benchmark tetap menerima rasio dari pemanggil (agregasi
-lintas-tenant tidak didukung domain), dan Gateway membaca audit PostgreSQL
+persisten pilar tenant. Batasan jujur: tabel yang input server tidak punya
+datanya tidak ditulis (katalog marketplace/bundle terpasang, ingestion
+watcher, rule-pack global, policy underwriting, rule version compliance,
+run agen swarm), benchmark tetap menerima rasio dari pemanggil (agregasi
+lintas-tenant tidak didukung domain; persentilnya persisten ke
+`industry_benchmark_percentiles` pada jalur PostgreSQL), dan Gateway membaca audit PostgreSQL
 sebagai ringkasan `PARTIAL_PG_SUMMARY` (metrik yang tidak disimpan tabel
 ringkasan dinyatakan hilang, bukan nol) dengan deteksi overlap periode/
 kunci insiden tanpa deduksi yang dikarang.

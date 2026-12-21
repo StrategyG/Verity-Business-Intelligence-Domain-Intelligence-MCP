@@ -25,8 +25,10 @@ Kontrak P0:
 - Completeness/provenance jujur: reconcile wajib dataset bank_mutation;
   settlement/invoice yang belum diunggah dinyatakan di ``completeness``
   (status PARTIAL), bukan dianggap nol diam-diam.
-- Metering pay-per-call + hard cap tetap berlaku (state metering
-  in-memory per proses; reset saat restart — dicatat sebagai batasan).
+- Metering pay-per-call + hard cap tetap berlaku; default in-memory per
+  proses, atau backend bersama opsional
+  ``VERITY_METERING_STATE_BACKEND=file|postgres`` agar dibagi
+  antar-instance dan tahan restart.
 """
 
 import asyncio
@@ -55,7 +57,12 @@ from verity.mcp_server.p0_common import (
 )
 from verity_finance.core.decimal_math import ZERO, parse_indonesian_number, round_2dp
 from verity_finance.core.evidence_guard import EvidenceGuardV2
-from verity_finance.core.usage_metering import TierPlan, UsageMeter, WhiteLabelConfig
+from verity.mcp_server.metering_state import (
+    SharedHardCapExceededError, metering_state_from_env,
+)
+from verity_finance.core.usage_metering import (
+    HardCapExceededError, TierPlan, UsageMeter, WhiteLabelConfig,
+)
 from verity_finance.domain.models import (
     BankMutation,
     FinanceFindingCategory,
@@ -155,6 +162,8 @@ class VerityFinanceMcpService:
         authenticator: ApiKeyAuthenticator | None = None,
         store: FilePillarStore | None = None,
         data_dir: str | Path | None = None,
+        environ=None,
+        metering_backend=None,
     ) -> None:
         self.auth = authenticator if authenticator is not None else ApiKeyAuthenticator()
         self.store = store if store is not None else FilePillarStore(
@@ -163,6 +172,10 @@ class VerityFinanceMcpService:
         self._ingest_locks = IngestLocks()
         self._usage_meters: dict[tuple[str, str], UsageMeter] = {}
         self._meter_lock = threading.Lock()
+        # None = in-memory per proses (default); backend bersama dibagi
+        # antar-instance dan tahan restart.
+        self._metering_backend = metering_backend if metering_backend is not None \
+            else metering_state_from_env("finance", environ=environ)
 
     # --- konfigurasi referensi tenant (persisten di state store) -------------
     def set_mdr_rules(self, tenant_id: str, rules: list[MdrRule]) -> None:
@@ -214,6 +227,14 @@ class VerityFinanceMcpService:
     # --- metering ---------------------------------------------------------------
     def get_or_create_meter(self, tenant_id: str, billing_month: str,
                             tier_plan: TierPlan = TierPlan.PROFESSIONAL) -> UsageMeter:
+        if self._metering_backend is not None:
+            snap = self._metering_backend.snapshot(tenant_id, billing_month)
+            return UsageMeter(
+                tenant_id=tenant_id, billing_month=billing_month,
+                tier_plan=tier_plan, free_quota_calls=snap.free_quota_calls,
+                calls_used=snap.calls_used,
+                price_per_call_idr=snap.price_per_call_idr,
+                hard_cap_idr=snap.hard_cap_idr)
         with self._meter_lock:
             key = (tenant_id, billing_month)
             if key not in self._usage_meters:
@@ -224,6 +245,25 @@ class VerityFinanceMcpService:
 
     def _charge_usage(self, tenant_id: str, period_ref: str) -> None:
         billing_month = period_ref[:7] if len(period_ref) >= 7 else date.today().strftime("%Y-%m")
+        if self._metering_backend is not None:
+            # Meter yang diinjeksi manual ke _usage_meters (test/operator
+            # lama) tetap dihormati konfigurasinya untuk bulan itu.
+            injected = self._usage_meters.get((tenant_id, billing_month))
+            kwargs = {}
+            if injected is not None:
+                kwargs = {"free_quota": injected.free_quota_calls,
+                          "price_per_call_idr": injected.price_per_call_idr,
+                          "hard_cap_idr": injected.hard_cap_idr}
+                if injected.calls_used:
+                    self._metering_backend.register(
+                        tenant_id, billing_month,
+                        initial_calls=injected.calls_used, **kwargs)
+            try:
+                self._metering_backend.consume(tenant_id, billing_month, 1,
+                                               **kwargs)
+            except SharedHardCapExceededError as exc:
+                raise HardCapExceededError(str(exc)) from exc
+            return
         self.get_or_create_meter(tenant_id, billing_month).consume_call(1)
 
     # --- ingest -------------------------------------------------------------------
@@ -531,7 +571,7 @@ def build_default_service(environ=None) -> VerityFinanceMcpService:
     authenticator = ApiKeyAuthenticator.from_env(environ=env)
     data_dir = env.get("VERITY_FINANCE_DATA_DIR") or env.get("VERITY_DATA_DIR")
     store = FilePillarStore("finance", SOURCE_TYPES, data_dir=data_dir, environ=env)
-    return VerityFinanceMcpService(authenticator=authenticator, store=store)
+    return VerityFinanceMcpService(authenticator=authenticator, store=store, environ=env)
 
 
 def create_server(service: VerityFinanceMcpService, host: str = "127.0.0.1", port: int = 8010, guard=None):

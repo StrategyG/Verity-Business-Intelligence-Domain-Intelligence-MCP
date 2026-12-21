@@ -17,6 +17,7 @@ diekstrak agar kedua pilar tidak menduplikasi logika keamanan:
 - Tenant_id mentah dan API key tidak pernah ditulis ke disk.
 """
 import argparse
+import fcntl
 import base64
 import binascii
 import hashlib
@@ -178,14 +179,25 @@ class FilePillarStore:
             self._write_json(self._tenant_root(tenant_id) / "state.json", state)
 
     def update_state(self, tenant_id: str, mutator) -> dict:
+        # RLock untuk thread proses ini + flock berkas per tenant agar
+        # baca-ubah-tulis juga terserialisasi antar-proses di host sama.
         with self._lock:
-            state = self.get_state(tenant_id)
-            mutator(state)
-            self.save_state(tenant_id, state)
-            return state
+            lock_path = self._tenant_root(tenant_id) / "state.lock"
+            with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+                try:
+                    state = self.get_state(tenant_id)
+                    mutator(state)
+                    self.save_state(tenant_id, state)
+                    return state
+                finally:
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
     # --- audit runs --------------------------------------------------------------
-    def save_run(self, tenant_id: str, audit_payload: dict, run_id: str | None = None) -> str:
+    def save_run(self, tenant_id: str, audit_payload: dict, run_id: str | None = None,
+                 normalized: dict | None = None) -> str:
+        # normalized hanya untuk store PostgreSQL (tabel domain); store
+        # berkas menyimpan payload lengkap yang sama.
         run_id = run_id or str(uuid.uuid4())
         if not _RUN_ID_RE.match(run_id):
             raise ValueError("audit_run_id tidak valid")

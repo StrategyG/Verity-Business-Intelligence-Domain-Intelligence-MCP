@@ -123,6 +123,24 @@ class ComplianceAuditor:
     RULE_VERSION = "id-compliance-2026.1"
     SOURCE_URL = "https://jdih.kemenkeu.go.id/"
 
+    @staticmethod
+    def expected_tax(tx: TaxWithholdingItem) -> Decimal:
+        """Pajak terutang deterministik satu item (dipakai audit + baris PG)."""
+        gross = to_decimal(tx.gross_amount)
+        has_npwp = bool(tx.counterparty_npwp
+                        and len(re.sub(r"\D", "", tx.counterparty_npwp)) >= 15)
+        if tx.tax_scheme == "UMKM_PP23_0_5" and tx.has_suket_umkm:
+            rate = Decimal("0.005")
+        elif tx.tax_scheme == "PPH23":
+            rate = Decimal("0.02") if has_npwp else Decimal("0.04")
+        elif tx.tax_scheme == "PPN_11":
+            rate = Decimal("0.11")
+        elif tx.tax_scheme == "PPN_12":
+            rate = Decimal("0.12")
+        else:
+            rate = Decimal("0.02")
+        return (gross * rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+
     def audit(
         self,
         tenant_id: str,
@@ -222,18 +240,7 @@ class ComplianceAuditor:
             has_npwp = bool(tx.counterparty_npwp and len(re.sub(r"\D", "", tx.counterparty_npwp)) >= 15)
             masked_npwp = mask_last_4(tx.counterparty_npwp or "", prefix="NPWP")
 
-            if tx.tax_scheme == "UMKM_PP23_0_5" and tx.has_suket_umkm:
-                rate = Decimal("0.005")
-            elif tx.tax_scheme == "PPH23":
-                rate = Decimal("0.02") if has_npwp else Decimal("0.04")
-            elif tx.tax_scheme == "PPN_11":
-                rate = Decimal("0.11")
-            elif tx.tax_scheme == "PPN_12":
-                rate = Decimal("0.12")
-            else:
-                rate = Decimal("0.02")
-
-            expected_tax = (gross * rate).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+            expected_tax = self.expected_tax(tx)
             gap = abs(expected_tax - withheld).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
 
             if gap > TAX_TOLERANCE_IDR:
