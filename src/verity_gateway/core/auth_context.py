@@ -1,3 +1,9 @@
+"""Legacy: authenticator header khusus Gateway lama.
+
+Dipertahankan hanya untuk kompatibilitas impor lama. Jalur utama memakai
+``verity.api.auth.ApiKeyAuthenticator`` yang sama dengan ketiga pilar
+(``VERITY_API_KEYS_JSON``); jangan pakai modul ini untuk kode baru.
+"""
 from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib

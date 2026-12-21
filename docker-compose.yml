@@ -1,4 +1,4 @@
-# Verity MCP — deploy tiga pilar (lisensi proprietary, lihat LICENSE).
+# Verity MCP — deploy tiga pilar + Executive Gateway (lisensi proprietary, lihat LICENSE).
 #
 # Wajib diisi operator (tidak ada kredensial contoh yang bisa dipakai):
 #   VERITY_API_KEYS_JSON='{"tenant-saya":"<api_key_entropi_tinggi>"}'
@@ -67,6 +67,30 @@ services:
     volumes:
       - inventory_data:/data
 
+  # Executive Gateway MCP: briefing read-only dari audit persisten ketiga
+  # pilar. Volume pilar di-mount read-only; cache pulse Gateway di volume
+  # sendiri yang writable.
+  gateway:
+    <<: *mcp-common
+    container_name: verity_gateway_mcp
+    environment:
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      VERITY_FINANCE_DATA_DIR: /pillar-finance
+      VERITY_INVENTORY_DATA_DIR: /pillar-inventory
+      VERITY_GATEWAY_DATA_DIR: /gateway-data
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: gateway
+      VERITY_MCP_PORT: "8030"
+    ports:
+      - "127.0.0.1:8030:8030"
+    volumes:
+      - marketplace_data:/data:ro
+      - finance_data:/pillar-finance:ro
+      - inventory_data:/pillar-inventory:ro
+      - gateway_data:/gateway-data
+
   # REST API lama (bukan MCP): hanya jalan bila profile diaktifkan eksplisit,
   # mis. `docker compose --profile rest up api`.
   api:
@@ -110,4 +134,5 @@ volumes:
   marketplace_data:
   finance_data:
   inventory_data:
+  gateway_data:
   pgdata:

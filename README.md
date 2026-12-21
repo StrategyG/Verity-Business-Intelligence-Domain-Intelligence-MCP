@@ -9,17 +9,17 @@ Ekosistem Tri-Pilar **Model Context Protocol (MCP)** deterministik + **Unified E
 | **MCP #1 — Marketplace** | `src/verity/` | `v0.9.0` | `0001`, `0002` | Audit profit, settlement Shopee ID, fee cap, HPP, 20 Golden Cases (`TC-01`–`TC-20`), Gate G3 1.000 order |
 | **MCP #2 — Finance** | `src/verity_finance/` | `v0.9.0` | `0003` | Rekonsiliasi kas bank/QRIS/AP/AR, 4 FastMCP tools, append-only `finance_findings`, 15 FTC (`FTC-01`–`FTC-15`) |
 | **MCP #3 — Inventory** | `src/verity_inventory/` | `v0.9.0` | `0004` | Kartu stok, RTO >T+3, klaim kurir, BOM explosion, UoM, In-Transit, Dead Stock & Stockout, 15 ITC (`ITC-01`–`ITC-15`) |
-| **Executive Gateway** | `src/verity_gateway/` | `v0.9.0` | `0005` | Single-door read-only JSON-RPC 2.0 (`POST /mcp`), HTTP-header auth, deduplikasi lintas-domain, `v_executive_business_pulse`, 10 GTC (`GTC-01`–`GTC-10`) |
+| **Executive Gateway** | `src/verity_gateway/` | `v0.9.0` | `0005` | MCP modern read-only (FastMCP streamable-http/stdio, port 8030), briefing lintas pilar dari audit persisten, EvidenceGuard, 10 GTC (`GTC-01`–`GTC-10`) |
 
 Versi di tabel adalah **versi paket terpadu** (satu sumber kebenaran:
 `verity.__version__`, dibaca `pyproject.toml` sebagai versi dinamis dan
-dipakai `serverInfo` ketiga pilar serta `__version__` tiap paket komponen).
+dipakai `serverInfo` ketiga pilar + Gateway serta `__version__` tiap paket komponen).
 Angka komponen historis (Marketplace v0.6.1, Finance v0.2.0, Inventory
 v0.1.0, Gateway v0.2.0) adalah penanda rilis lama per komponen, bukan versi
 yang dilaporkan server saat ini.
 
 ## Standar Keamanan & Deterministik
-- **Zero-Float Arithmetic**: `scripts/check_zero_float.py` memverifikasi 27 berkas domain/core lintas MCP #1–#3 & Gateway (0 pelanggaran `float`).
+- **Zero-Float Arithmetic**: `scripts/check_zero_float.py` memverifikasi 28 berkas domain/core lintas MCP #1–#3 & Gateway (0 pelanggaran `float`).
 - **Live PostgreSQL 16 RLS**: 3 suite uji penetrasi lintas-tenant (`test_live_postgres_rls.py`, `test_live_postgres_finance_rls.py`, `test_live_postgres_inventory_and_gateway_rls.py`).
 - **UU PDP No. 27/2022**: Pembersihan PII secara in-memory sebelum penyimpanan.
 - **EvidenceGuardV2 & Shared Engine #5**: Kunci metrik deterministik SHA-256 anti-halusinasi + metering pay-per-call hard cap.
@@ -34,7 +34,8 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 
 Pilar Marketplace diperbaiki pada rilis v0.9.0 (PR #1); Finance dan
 Inventory menyusul disamakan ke kontrak P0 yang sama (branch
-`feat/finance-inventory-p0-contract`); Gateway belum berubah. Kontrak
+`feat/finance-inventory-p0-contract`); Executive Gateway menyusul menjadi
+MCP modern setara tiga pilar (branch `feat/gateway-mcp-modern`). Kontrak
 Marketplace:
 
 - Transport resmi `streamable-http` (selain `stdio`; `sse` dipertahankan),
@@ -112,9 +113,35 @@ PYTHONPATH=src .venv/bin/python -m verity_inventory.mcp_server.server \
 # env port/host per pilar: VERITY_FINANCE_MCP_PORT / VERITY_INVENTORY_MCP_PORT
 ```
 
-## Keras produksi MCP (ketiga pilar)
+## Executive Gateway MCP — briefing lintas pilar
 
-Marketplace, Finance, dan Inventory berbagi guard produksi yang sama
+Gateway kini server MCP resmi FastMCP setara tiga pilar: transport
+`streamable-http` + `stdio` (bind default `127.0.0.1`, port 8030, env
+`VERITY_GATEWAY_MCP_PORT`), tenant dari header Bearer/`X-API-Key` atau env
+stdio dengan authenticator yang sama, tanpa fallback, schema tool bersih
+(`get_executive_business_pulse`, `get_urgent_action_queue`,
+`verify_and_format_voice_briefing`). Gateway **read-only**: briefing dibaca
+dari audit run persisten terbaru tenant di store tenant-scoped yang sama
+(`VERITY_DATA_DIR`; override root per pilar `VERITY_MARKETPLACE_DATA_DIR` /
+`VERITY_FINANCE_DATA_DIR` / `VERITY_INVENTORY_DATA_DIR` untuk volume
+terpisah) — bukan state injeksi manual. Pilar yang belum punya audit
+dinyatakan `PARTIAL`/`EMPTY` jujur dengan `completeness` + `provenance`
+(audit_run_id, periode, timestamp) per pilar; angka tidak dikarang dan
+narasi hanya dari metrik terkunci (EvidenceGuard). Cache pulse Gateway
+sendiri persisten di namespace `gateway/` agar verifikasi briefing tahan
+restart. Jalur JSON-RPC manual lama (`verity_gateway.transport`) dipertahankan
+sebagai legacy terdokumentasi di atas service yang sama, bukan jalur utama.
+
+```bash
+export VERITY_API_KEYS_JSON='{"tenant-saya":"<api_key_entropi_tinggi>"}'
+PYTHONPATH=src .venv/bin/python -m verity_gateway.mcp_server.server \
+  --transport streamable-http --host 127.0.0.1 --port 8030
+# console script setara: verity-gateway-mcp
+```
+
+## Keras produksi MCP (ketiga pilar + Gateway)
+
+Marketplace, Finance, Inventory, dan Gateway berbagi guard produksi yang sama
 (`verity.mcp_server.p0_common.ProductionGuard` + `ProductionMiddleware`):
 
 - **Rate limit per tenant** (HTTP): sliding window 60 detik, default
@@ -143,14 +170,16 @@ Marketplace, Finance, dan Inventory berbagi guard produksi yang sama
 ## Deploy (Docker)
 
 Satu image menjalankan satu pilar MCP per container; pilar dipilih lewat
-`VERITY_PILLAR` (`marketplace` port 8000, `finance` 8010, `inventory` 8020).
-Container berjalan sebagai user non-root, data persisten di volume `/data`,
-healthcheck ke `GET /healthz`. Kredensial wajib diisi operator — tidak ada
+`VERITY_PILLAR` (`marketplace` port 8000, `finance` 8010, `inventory` 8020,
+`gateway` 8030). Container berjalan sebagai user non-root, data persisten di
+volume `/data`, healthcheck ke `GET /healthz`. Gateway membaca volume ketiga
+pilar secara read-only (cache pulse-nya di volume `gateway_data` sendiri).
+Kredensial wajib diisi operator — tidak ada
 kredensial contoh yang bisa dipakai, dan server menolak start tanpa key:
 
 ```bash
 export VERITY_API_KEYS_JSON='{"tenant-saya":"<api_key_entropi_tinggi>"}'
-docker compose up -d --build          # tiga pilar MCP
+docker compose up -d --build          # tiga pilar MCP + Gateway
 curl http://127.0.0.1:8000/healthz    # {"status":"ok","pillar":"marketplace","version":"0.9.0"}
 # endpoint MCP: http://127.0.0.1:8000/mcp (header Authorization: Bearer <key>)
 ```
