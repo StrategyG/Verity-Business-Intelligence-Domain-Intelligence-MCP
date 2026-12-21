@@ -10,6 +10,10 @@ Ekosistem Tri-Pilar **Model Context Protocol (MCP)** deterministik + **Unified E
 | **MCP #2 — Finance** | `src/verity_finance/` | `v0.10.0` | `0003` | Rekonsiliasi kas bank/QRIS/AP/AR, 4 FastMCP tools, append-only `finance_findings`, 15 FTC (`FTC-01`–`FTC-15`) |
 | **MCP #3 — Inventory** | `src/verity_inventory/` | `v0.10.0` | `0004` | Kartu stok, RTO >T+3, klaim kurir, BOM explosion, UoM, In-Transit, Dead Stock & Stockout, 15 ITC (`ITC-01`–`ITC-15`) |
 | **Executive Gateway** | `src/verity_gateway/` | `v0.10.0` | `0005` | MCP modern read-only (FastMCP streamable-http/stdio, port 8030), briefing lintas pilar dari audit persisten, EvidenceGuard, 10 GTC (`GTC-01`–`GTC-10`) |
+| **Compliance & Penalty Guard** (domain) | `src/verity_compliance/` | `v0.10.0` | `0006` | Pustaka domain advisory-only + 15 CTC; **belum MCP server** (tanpa transport/auth/tool terdaftar) |
+| **Lead & B2B Risk** (domain) | `src/verity_lead_risk/` | `v0.10.0` | `0007` | Pustaka domain advisory-only + 15 LTC; **belum MCP server** |
+| **Marketing Auditor** (domain) | `src/verity_marketing/` | `v0.10.0` | `0009` | Pustaka domain + 15 M6TC; **belum MCP server** |
+| **Swarm & Self-Healing** (domain) | `src/verity_swarm/` | `v0.10.0` | `0008`, `0009` | Pustaka domain/platform orkestrasi + 12 STC + 8 V2TC; **belum MCP server** |
 
 Versi di tabel adalah **versi paket terpadu** (satu sumber kebenaran:
 `verity.__version__`, dibaca `pyproject.toml` sebagai versi dinamis dan
@@ -19,7 +23,7 @@ v0.1.0, Gateway v0.2.0) adalah penanda rilis lama per komponen, bukan versi
 yang dilaporkan server saat ini.
 
 ## Standar Keamanan & Deterministik
-- **Zero-Float Arithmetic**: `scripts/check_zero_float.py` memverifikasi 28 berkas domain/core lintas MCP #1–#3 & Gateway (0 pelanggaran `float`).
+- **Zero-Float Arithmetic**: `scripts/check_zero_float.py` memverifikasi 28 berkas domain/core lintas MCP #1–#3 & Gateway (0 pelanggaran `float`); paket domain overlay v2 diperiksa `scripts/check_zero_float_v20.py` (6 berkas, 0 pelanggaran).
 - **Live PostgreSQL 16 RLS**: 3 suite uji penetrasi lintas-tenant (`test_live_postgres_rls.py`, `test_live_postgres_finance_rls.py`, `test_live_postgres_inventory_and_gateway_rls.py`).
 - **UU PDP No. 27/2022**: Pembersihan PII secara in-memory sebelum penyimpanan.
 - **EvidenceGuardV2 & Shared Engine #5**: Kunci metrik deterministik SHA-256 anti-halusinasi + metering pay-per-call hard cap.

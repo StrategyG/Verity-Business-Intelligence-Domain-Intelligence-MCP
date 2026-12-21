@@ -108,8 +108,9 @@ services:
     volumes:
       - marketplace_data:/data
 
-  # PostgreSQL opsional untuk jalur DATABASE_URL. Skema 0001-0005 diterapkan
-  # operator (alembic/versions/*.sql) — initdb di bawah hanya 0001+0002.
+  # PostgreSQL opsional untuk jalur DATABASE_URL. Initdb memasang skema
+  # 0001-0009 berurutan pada volume kosong; database yang sudah ada
+  # menerapkan migrasi baru secara manual oleh operator.
   postgres:
     profiles: ["postgres"]
     image: postgres:16-alpine
@@ -124,6 +125,13 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./alembic/versions/0001_initial_schema_and_rls.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
       - ./alembic/versions/0002_seed_dev_tenant_and_rules.sql:/docker-entrypoint-initdb.d/02_seed_dev.sql:ro
+      - ./alembic/versions/0003_finance_mcp_schema_and_rls.sql:/docker-entrypoint-initdb.d/03_finance.sql:ro
+      - ./alembic/versions/0004_inventory_mcp_schema_and_rls.sql:/docker-entrypoint-initdb.d/04_inventory.sql:ro
+      - ./alembic/versions/0005_executive_gateway_views_and_rls.sql:/docker-entrypoint-initdb.d/05_gateway.sql:ro
+      - ./alembic/versions/0006_compliance_mcp_schema_and_rls.sql:/docker-entrypoint-initdb.d/06_compliance.sql:ro
+      - ./alembic/versions/0007_lead_risk_mcp_schema_and_rls.sql:/docker-entrypoint-initdb.d/07_lead_risk.sql:ro
+      - ./alembic/versions/0008_swarm_orchestration_hub_and_rls.sql:/docker-entrypoint-initdb.d/08_swarm.sql:ro
+      - ./alembic/versions/0009_v2_self_healing_mcp6_and_rls.sql:/docker-entrypoint-initdb.d/09_self_healing.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U verity_admin -d verity_bi"]
       interval: 5s
