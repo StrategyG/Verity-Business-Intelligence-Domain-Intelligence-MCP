@@ -5,6 +5,14 @@ dicatat di berkas ini. Versi di sini adalah versi paket terpadu, satu sumber
 kebenaran di `verity.__version__` (dibaca `pyproject.toml` sebagai versi
 dinamis); angka komponen historis adalah penanda rilis lama.
 
+## Belum dirilis
+
+- Overlay domain enterprise (PR #9): pustaka domain Compliance, Lead Risk,
+  Marketing Auditor, dan Swarm/Self-Healing + migrasi `0006`–`0009` (RLS) +
+  skrip backup/restore/zero-float + 65 golden test. **Belum MCP server**:
+  belum ada transport/auth/tool terdaftar untuk keempatnya; versi paket
+  tetap 0.10.0 sampai keputusan rilis terpisah.
+
 ## v0.10.0 — 2026-12-21
 
 Empat komponen satu kontrak MCP modern + keras produksi + lisensi proprietary
