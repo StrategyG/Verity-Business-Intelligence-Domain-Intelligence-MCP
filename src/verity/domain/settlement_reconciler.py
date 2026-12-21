@@ -33,6 +33,7 @@ def reconcile_orders(
     quarantined_skus: dict[str, dict] = {}
     pending_escrow_count = 0
     matched_orders_count = 0
+    rule_versions_used: list[str] = []
 
     for order_sn, lines in sorted(orders_by_sn.items()):
         first = lines[0]
@@ -121,6 +122,9 @@ def reconcile_orders(
         fee_calc, rule_version_ref = compute_multi_category_order_fees(
             category_net_sales, fee_rules, marketplace, seller_tier, order_date
         )
+        for _v in rule_version_ref.split("+"):
+            if _v and _v != "zero_value" and _v not in rule_versions_used:
+                rule_versions_used.append(_v)
         expected_admin = fee_calc["expected_admin_fee"]
         expected_service = fee_calc["expected_service_fee"]
         expected_proc = fee_calc["expected_processing_fee"]
@@ -214,6 +218,11 @@ def reconcile_orders(
         "order_results": results,
         "findings": all_findings,
         "quarantined_skus": quarantined_skus,
+        # Sumber kebenaran tunggal versi rule: versi rule fee yang benar-benar
+        # dipakai menghitung order matched (dari FeeRule.version), bukan nama
+        # file/paket rule. Provenance/report wajib memakai nilai ini.
+        "rule_versions": sorted(rule_versions_used),
+        "rule_version": "+".join(sorted(rule_versions_used)) or None,
     }
 
 

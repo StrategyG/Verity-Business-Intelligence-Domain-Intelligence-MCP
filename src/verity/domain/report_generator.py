@@ -91,8 +91,14 @@ def generate_dispute_claim_csv(findings: list) -> str:
     return buf.getvalue()
 
 
-def generate_locked_audit_bundle(reconcile_output: dict, pnl_output: dict, rule_version: str = "shopee_id_v2026_12") -> dict[str, Any]:
+def generate_locked_audit_bundle(reconcile_output: dict, pnl_output: dict, rule_version: str | None = None) -> dict[str, Any]:
     findings = reconcile_output["findings"]
+    if rule_version is None:
+        # Turunkan dari rule yang benar-benar dipakai reconcile; jangan hardcode
+        # nama paket rule yang bisa berbeda dari versi rule per kategori/tanggal.
+        rule_version = reconcile_output.get("rule_version") or "+".join(
+            sorted({f.rule_version_ref for f in findings if not f.rule_version_ref.startswith("policy_")})
+        ) or "none"
     dispute_csv = generate_dispute_claim_csv(findings)
     summary = pnl_output["summary_pnl"]
     leak_rate = safe_pct(Decimal(summary["recoverable_leakage_idr"]), Decimal(summary["omzet_idr"]))
@@ -118,10 +124,11 @@ def generate_locked_audit_bundle(reconcile_output: dict, pnl_output: dict, rule_
 
     narrative = EvidenceGuardV2.render_deterministic_fallback(executive_metrics_locked, rule_version)
     EvidenceGuardV2.verify_payload(narrative, executive_metrics_locked)
-    canonical = json.dumps({"executive_metrics_locked": executive_metrics_locked, "dispute_csv": dispute_csv}, sort_keys=True)
+    canonical = json.dumps({"executive_metrics_locked": executive_metrics_locked, "dispute_csv": dispute_csv, "rule_version": rule_version}, sort_keys=True)
     return {
         "evidence_bundle_hash": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
         "executive_metrics_locked": executive_metrics_locked,
         "verified_narrative": narrative,
         "dispute_claim_csv": dispute_csv,
+        "rule_version": rule_version,
     }

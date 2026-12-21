@@ -47,7 +47,6 @@ from verity.mcp_server.p0_common import (
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 ALLOWED_EXTENSIONS = (".csv", ".xlsx")
-RULE_VERSION = "shopee_id_v2026_12"
 PROFIT_DEFINITION = {
     "omzet_idr": "net sales pesanan matched (harga produk - voucher penjual)",
     "actual_escrow_idr": "net settlement aktual yang dilepas marketplace (escrow)",
@@ -273,7 +272,10 @@ class VerityMcpService:
             include_domain_objects=True,
         )
         provenance = {
-            "rule_version": RULE_VERSION,
+            # Versi rule aktual yang dipakai menghitung finding (sumber:
+            # FeeRule.version via reconcile), bukan nama paket/file rule.
+            "rule_version": result["reconcile"].get("rule_version"),
+            "rule_versions": result["reconcile"].get("rule_versions", []),
             "audit_period_start": str(audit_period_start),
             "audit_period_end": str(audit_period_end),
             "store_ad_spend_idr": f"{ad_spend:.2f}",
@@ -435,6 +437,7 @@ class VerityMcpService:
             "executive_metrics_locked": rep["executive_metrics_locked"],
             "verified_narrative": rep["verified_narrative"],
             "dispute_claim_csv": rep["dispute_claim_csv"],
+            "rule_version": rep.get("rule_version"),
             "completeness": run.get("completeness"),
             "provenance": run.get("provenance"),
             "profit_definition": PROFIT_DEFINITION,
