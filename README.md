@@ -213,12 +213,36 @@ sebagai ringkasan `PARTIAL_PG_SUMMARY` (metrik yang tidak disimpan tabel
 ringkasan dinyatakan hilang, bukan nol) dengan deteksi overlap periode/
 kunci insiden tanpa deduksi yang dikarang.
 
+## Dot-OS + Reverse-MCP (port 8080)
+
+Satu server MCP baru (`verity-dot-os-mcp`, `VERITY_PILLAR=dot_os`,
+`VERITY_DOT_OS_MCP_PORT` default 8080) dengan kontrak yang sama,
+mengekspos hanya kemampuan baru overlay v2.1 (9 tool):
+`get_dot_os_capability_map`, `run_dot_what_if_briefing` (baseline
+eksplisit pemanggil, EvidenceGuard), `evaluate_reverse_mcp_trigger`,
+`approve_reverse_mcp_hitl` (fencing token acak sekali pakai),
+`list_reverse_mcp_alerts`, `verify_reverse_mcp_webhook_signature`
+(HMAC anti-replay 300 detik), `verify_b2b_counterparty_trust` (hash
+saja, advisory-only pajak/kredit), `evaluate_mcp_registry_certification`
+dan `list_mcp_registry_certifications` (atestasi mandiri 5 gerbang,
+bukan audit independen). State persisten tenant-scoped (berkas, atau
+PostgreSQL RLS migrasi 0012+0013 bila `DATABASE_URL` terisi).
+Kemampuan duplikat zip tidak diekspos ulang: pulse/queue tetap Gateway
+8030, marketing engine tetap Marketing 8060, self-healing/benchmark/
+registri agen tetap Swarm 8070 (katalog kanonis 44 tool unik; registri
+legacy zip 35 nama konseptual unik/44 penugasan). Batas jujur:
+Reverse-MCP hanya menghasilkan trigger/alert persisten + tiket HITL —
+pengiriman email/WhatsApp/webhook tidak dilakukan server;
+`APP_ENV=production` fail-closed (secret webhook wajib, key demo
+ditolak). Detail: `docs/VERITY_DOT_OS_V2_BLUEPRINT.md` dan
+`docs/VERITY_REVERSE_MCP_SPEC.md`.
+
 ## Deploy (Docker)
 
 Satu image menjalankan satu pilar MCP per container; pilar dipilih lewat
 `VERITY_PILLAR` (`marketplace` port 8000, `finance` 8010, `inventory` 8020,
 `gateway` 8030, `compliance` 8040, `lead_risk` 8050, `marketing` 8060,
-`swarm` 8070). Container berjalan sebagai user non-root, data persisten di
+`swarm` 8070, `dot_os` 8080). Container berjalan sebagai user non-root, data persisten di
 volume `/data`, healthcheck ke `GET /healthz`. Gateway membaca volume ketiga
 pilar secara read-only (cache pulse-nya di volume `gateway_data` sendiri).
 Kredensial wajib diisi operator — tidak ada
