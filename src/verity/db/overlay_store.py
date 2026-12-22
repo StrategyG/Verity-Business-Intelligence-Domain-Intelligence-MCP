@@ -116,6 +116,32 @@ class PostgresOverlayStore:
         payload = row[0]
         return payload if isinstance(payload, dict) else json.loads(payload)
 
+    def list_runs(self, tenant_id: str, limit: int = 20, offset: int = 0,
+                  id_field: str = "audit_run_id") -> dict:
+        """Metadata laporan tenant+namespace ini di bawah RLS; tanpa payload penuh."""
+        from verity.mcp_server.p0_common import run_summary, validate_pagination
+
+        validate_pagination(limit, offset)
+        conn, tenant_uuid = self._connect(tenant_id)
+        with conn:
+            total = conn.execute(
+                "SELECT count(*) FROM overlay_audit_reports "
+                "WHERE tenant_id = %s AND namespace = %s",
+                (tenant_uuid, self.namespace)).fetchone()[0]
+            rows = conn.execute(
+                "SELECT report_id, payload, updated_at FROM overlay_audit_reports "
+                "WHERE tenant_id = %s AND namespace = %s "
+                "ORDER BY updated_at DESC, report_id DESC LIMIT %s OFFSET %s",
+                (tenant_uuid, self.namespace, limit, offset)).fetchall()
+        runs = []
+        for report_id, payload, updated_at in rows:
+            result = payload if isinstance(payload, dict) else json.loads(payload)
+            runs.append(run_summary(
+                report_id, updated_at.isoformat() if updated_at else None,
+                result, id_field))
+        return {"runs": runs, "total": int(total), "limit": limit,
+                "offset": offset, "has_more": offset + len(runs) < int(total)}
+
     def latest_run(self, tenant_id: str) -> dict | None:
         conn, tenant_uuid = self._connect(tenant_id)
         with conn:

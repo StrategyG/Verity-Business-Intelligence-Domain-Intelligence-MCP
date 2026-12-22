@@ -45,6 +45,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from verity.ingest.pii_scrubber import StrictPiiError, strict_pii_enabled
 from verity.api.auth import ApiKeyAuthenticator, UnauthorizedTenantError
 from verity.mcp_server.p0_common import (
     HardeningConfig,
@@ -197,6 +198,7 @@ class InventoryMcpService:
         self.store = store if store is not None else FilePillarStore(
             "inventory", REPORT_TYPES, data_dir=data_dir
         )
+        self.environ = environ
         self._ingest_locks = IngestLocks()
         self._fencing_lock = threading.Lock()
 
@@ -296,6 +298,8 @@ class InventoryMcpService:
             file_bytes=file_bytes, filename=safe_name, tenant_id=tenant_id,
             report_type=report_type, seen_hashes=None,
         )
+        if strict_pii_enabled(self.environ) and parsed.pii_columns_dropped:
+            raise StrictPiiError(list(parsed.pii_columns_dropped))
         existing = self.store.get_upload(tenant_id, report_type)
         if existing is not None and existing.get("idempotency_hash") == parsed.idempotency_hash:
             return self._ingest_response(existing, status="DUPLICATE_SKIPPED", duplicate=True)
@@ -314,6 +318,10 @@ class InventoryMcpService:
             "detected_sheet": parsed.detected_sheet,
             "detected_header_row": parsed.detected_header_row,
             "pii_columns_dropped": parsed.pii_columns_dropped,
+            "pii_warning": ("Kolom PII dibuang saat parsing: "
+                            + ", ".join(parsed.pii_columns_dropped)
+                            if parsed.pii_columns_dropped else None),
+            "strict_pii_mode": strict_pii_enabled(self.environ),
             "rows": parsed.rows,
             "ingested_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -335,7 +343,9 @@ class InventoryMcpService:
             "rows_parsed": record["rows_parsed"],
             "detected_sheet": record["detected_sheet"],
             "detected_header_row": record["detected_header_row"],
-            "pii_columns_dropped": record["pii_columns_dropped"],
+            "pii_columns_dropped": record.get("pii_columns_dropped", []),
+            "pii_warning": record.get("pii_warning"),
+            "strict_pii_mode": record.get("strict_pii_mode", False),
             "rows_quarantined": None,
             "rows_quarantined_status": "unknown_parser_does_not_track",
             "schema_warnings": None,
@@ -571,6 +581,12 @@ class InventoryMcpService:
         }
 
     # --- wrapper async: kerja sinkron di threadpool -------------------------
+    def list_audit_runs(self, tenant_id: str, limit: int = 20, offset: int = 0) -> dict:
+        return self.store.list_runs(tenant_id, limit, offset)
+
+    async def list_audit_runs_async(self, *args, **kwargs) -> dict:
+        return await asyncio.to_thread(self.list_audit_runs, *args, **kwargs)
+
     async def ingest_inventory_report_async(self, *args, **kwargs) -> Dict[str, Any]:
         return await asyncio.to_thread(self.ingest_inventory_report, *args, **kwargs)
 
@@ -660,6 +676,15 @@ def create_server(service: InventoryMcpService, host: str = "127.0.0.1", port: i
         return await guard.run_tool(
             tenant_id, "generate_inventory_audit_pack", lambda: service.generate_inventory_audit_pack_async(
             tenant_id, audit_run_id, output_format=output_format))
+
+    @mcp.tool()
+    async def list_inventory_audit_runs(ctx: Context, limit: int = 20,
+                                        offset: int = 0) -> Dict[str, Any]:
+        """Daftar metadata audit run Inventory tenant ini (ID/periode/hash, tanpa PII) untuk menemukan audit_run_id; pagination limit 1..100."""
+        tenant_id = await resolve_tenant(service.auth, ctx)
+        return await guard.run_tool(
+            tenant_id, "list_inventory_audit_runs",
+            lambda: service.list_audit_runs_async(tenant_id, limit, offset))
 
     return mcp
 

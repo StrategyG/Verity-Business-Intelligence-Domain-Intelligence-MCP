@@ -132,6 +132,9 @@ class LeadRiskService(OverlayReportService):
     async def get_report_async(self, tenant_id, scorecard_id):
         return await asyncio.to_thread(self.get_report, tenant_id, scorecard_id)
 
+    async def list_reports_async(self, tenant_id, limit=20, offset=0):
+        return await asyncio.to_thread(self.list_reports, tenant_id, limit, offset)
+
     async def render_briefing_async(self, *a, **kw):
         return await asyncio.to_thread(self.render_briefing, *a, **kw)
 
@@ -175,6 +178,13 @@ def create_server(service: LeadRiskService, host: str = "127.0.0.1",
         tenant_id = await resolve_tenant(service.auth, ctx)
         return await guard.run_tool(tenant_id, "render_lead_risk_briefing", lambda:
             service.render_briefing_async(tenant_id, scorecard_id, candidate_narrative))
+
+    @mcp.tool()
+    async def list_lead_risk_reports(ctx: Context, limit: int = 20, offset: int = 0) -> dict:
+        """Daftar metadata scorecard lead risk (scorecard_id) tenant ini (ID/waktu/hash, tanpa PII) untuk menemukan ID laporan; pagination limit 1..100."""
+        tenant_id = await resolve_tenant(service.auth, ctx)
+        return await guard.run_tool(tenant_id, "list_lead_risk_reports", lambda:
+            service.list_reports_async(tenant_id, limit, offset))
 
     return mcp
 

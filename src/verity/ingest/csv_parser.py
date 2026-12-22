@@ -4,7 +4,7 @@ import io
 from datetime import date, datetime
 from pathlib import Path
 
-from .pii_scrubber import scrub_pii_row
+from .pii_scrubber import StrictPiiError, pii_columns_present, scrub_pii_row
 from .schema_validator import SchemaDriftError, load_schema_config, resolve_column_map, try_resolve_column_map
 
 try:
@@ -163,6 +163,7 @@ def parse_report_in_memory(
     schema_path: str | Path,
     seen_hashes: set[str] | None = None,
     filename: str = "",
+    strict_pii: bool = False,
 ) -> dict:
     """In-memory streaming CSV & multi-sheet XLSX parser with auto-header detection & PII scrubbing."""
     idem_hash = compute_upload_idempotency_hash(file_bytes, tenant_id, report_type)
@@ -174,6 +175,9 @@ def parse_report_in_memory(
             "rows": [],
             "detected_sheet": None,
             "detected_header_row": None,
+            "pii_columns_dropped": [],
+            "pii_warning": None,
+            "strict_pii_mode": bool(strict_pii),
         }
 
     schema_cfg = load_schema_config(schema_path)
@@ -183,6 +187,11 @@ def parse_report_in_memory(
         sheet_name, header_row, col_map, raw_rows = _extract_matching_table_from_xlsx(file_bytes, schema_cfg, report_type)
     else:
         sheet_name, header_row, col_map, raw_rows = _extract_matching_table_from_csv(file_bytes, schema_cfg, report_type)
+
+    headers = list(raw_rows[0].keys()) if raw_rows else list(col_map.values())
+    pii_dropped = pii_columns_present(headers, extra_pii)
+    if strict_pii and pii_dropped:
+        raise StrictPiiError(pii_dropped)
 
     cleaned_rows: list[dict] = []
     line_counter: dict[str, int] = {}
@@ -205,6 +214,11 @@ def parse_report_in_memory(
         "rows": cleaned_rows,
         "detected_sheet": sheet_name,
         "detected_header_row": header_row,
+        "pii_columns_dropped": pii_dropped,
+        "pii_warning": (
+            "Kolom PII pembeli dibuang saat parsing: " + ", ".join(pii_dropped)
+            if pii_dropped else None),
+        "strict_pii_mode": bool(strict_pii),
     }
 
 

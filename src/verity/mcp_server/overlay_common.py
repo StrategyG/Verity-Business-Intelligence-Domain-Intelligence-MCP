@@ -156,6 +156,10 @@ class OverlayReportService:
             self.store.save_run(tenant_id, payload, run_id=run_id)
         return payload
 
+    def list_reports(self, tenant_id: str, limit: int = 20, offset: int = 0) -> dict:
+        return self.store.list_runs(tenant_id, limit, offset,
+                                    id_field=self.report_id_field)
+
     def get_report(self, tenant_id: str, report_id: str) -> dict:
         entry = self.store.get_run(tenant_id, report_id)
         if entry is None:

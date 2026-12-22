@@ -36,11 +36,11 @@ REPO = Path(__file__).resolve().parents[1]
 
 SERVERS = [
     ("compliance", "verity_compliance.mcp_server.server",
-     "verity-compliance-mcp", 3),
+     "verity-compliance-mcp", 4),
     ("lead_risk", "verity_lead_risk.mcp_server.server",
-     "verity-lead-risk-mcp", 3),
+     "verity-lead-risk-mcp", 4),
     ("marketing", "verity_marketing.mcp_server.server",
-     "verity-marketing-mcp", 3),
+     "verity-marketing-mcp", 4),
     ("swarm", "verity_swarm.mcp_server.server", "verity-swarm-mcp", 17),
 ]
 
@@ -90,9 +90,9 @@ class TestSchemaDanAlurDomain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             env = {"VERITY_DATA_DIR": tmp}
             cases = [
-                (create_compliance, ComplianceService(_auth(), environ=env), 3),
-                (create_lead, LeadRiskService(_auth(), environ=env), 3),
-                (create_marketing, MarketingService(_auth(), environ=env), 3),
+                (create_compliance, ComplianceService(_auth(), environ=env), 4),
+                (create_lead, LeadRiskService(_auth(), environ=env), 4),
+                (create_marketing, MarketingService(_auth(), environ=env), 4),
                 (create_swarm, SwarmService(_auth(), environ=env), 17),
             ]
             for create, service, expected in cases:

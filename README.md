@@ -7,12 +7,12 @@ Ekosistem Tri-Pilar **Model Context Protocol (MCP)** deterministik + **Unified E
 | Komponen | Paket | Versi | Migrasi SQL | Cakupan Utama |
 | :--- | :--- | :--- | :--- | :--- |
 | **MCP #1 — Marketplace** | `src/verity/` | `v2.1.0` | `0001`, `0002` | Audit profit, settlement Shopee ID, fee cap, HPP, 20 Golden Cases (`TC-01`–`TC-20`), Gate G3 1.000 order |
-| **MCP #2 — Finance** | `src/verity_finance/` | `v2.1.0` | `0003` | Rekonsiliasi kas bank/QRIS/AP/AR, 4 FastMCP tools, append-only `finance_findings`, 15 FTC (`FTC-01`–`FTC-15`) |
+| **MCP #2 — Finance** | `src/verity_finance/` | `v2.1.0` | `0003` | Rekonsiliasi kas bank/QRIS/AP/AR, 5 FastMCP tools, append-only `finance_findings`, 15 FTC (`FTC-01`–`FTC-15`) |
 | **MCP #3 — Inventory** | `src/verity_inventory/` | `v2.1.0` | `0004` | Kartu stok, RTO >T+3, klaim kurir, BOM explosion, UoM, In-Transit, Dead Stock & Stockout, 15 ITC (`ITC-01`–`ITC-15`) |
 | **Executive Gateway** | `src/verity_gateway/` | `v2.1.0` | `0005` | MCP modern read-only (FastMCP streamable-http/stdio, port 8030), briefing lintas pilar dari audit persisten, EvidenceGuard, 10 GTC (`GTC-01`–`GTC-10`) |
-| **MCP #4 — Compliance & Penalty Guard** | `src/verity_compliance/` | `v2.1.0` | `0006` | MCP advisory-only (streamable-http/stdio, port 8040), 3 tool, 15 CTC |
-| **MCP #5 — Lead & B2B Risk** | `src/verity_lead_risk/` | `v2.1.0` | `0007` | MCP advisory-only (port 8050), 3 tool, 15 LTC |
-| **MCP #6 — Marketing Auditor** | `src/verity_marketing/` | `v2.1.0` | `0009` | MCP (port 8060), 3 tool, 15 M6TC |
+| **MCP #4 — Compliance & Penalty Guard** | `src/verity_compliance/` | `v2.1.0` | `0006` | MCP advisory-only (streamable-http/stdio, port 8040), 4 tool, 15 CTC |
+| **MCP #5 — Lead & B2B Risk** | `src/verity_lead_risk/` | `v2.1.0` | `0007` | MCP advisory-only (port 8050), 4 tool, 15 LTC |
+| **MCP #6 — Marketing Auditor** | `src/verity_marketing/` | `v2.1.0` | `0009` | MCP (port 8060), 4 tool, 15 M6TC |
 | **Swarm & Self-Healing** | `src/verity_swarm/` | `v2.1.0` | `0008`, `0009` | MCP (port 8070), 17 tool katalog/HITL/recovery/canary/what-if, 12 STC + 8 V2TC |
 | **Dot-OS + Reverse-MCP** | `src/verity_dot_os/` | `v2.1.0` | `0012`, `0013` | MCP (port 8080), 9 tool what-if/trigger HITL/trust/registry, alert persisten tanpa kirim keluar |
 
@@ -45,6 +45,27 @@ bersama `VERITY_TENANT_ID`+`VERITY_API_KEY`. Key tenant lama tanpa pemetaan
 principal tidak punya role sehingga approval ditolak. Webhook Reverse-MCP
 memakai nonce sekali pakai; replay ditolak persisten.
 
+## Daftar audit run + mode ketat PII + watchdog
+
+Enam server dengan laporan persisten punya tool daftar read-only
+tenant-scoped (metadata ID/periode/hash saja, tanpa PII, pagination
+`limit` 1..100 + `offset`): `list_marketplace_audit_runs`,
+`list_finance_audit_runs`, `list_inventory_audit_runs`,
+`list_compliance_reports`, `list_lead_risk_reports` (scorecard_id),
+`list_marketing_reports` — total **56 tool** (5/5/5/3/4/4/4/17/9).
+Gateway/Swarm/Dot-OS tidak ditambah: pulse dibuat per panggilan dan
+tool daftarnya sudah ada.
+
+Mode ketat PII: `VERITY_STRICT_PII=1` menolak ingest Marketplace/
+Inventory yang masih memuat kolom PII pembeli (nama kolom saja di pesan
+error, tanpa nilai); default tetap scrub + `pii_columns_dropped`/
+`pii_warning` tercatat di respons dan record. Untuk pilot data nyata
+mode ketat wajib (lihat `docs/DPA-PILOT.md`).
+
+Watchdog stack lokal: `deploy/watchdog/verity-stack-watch.sh`
+(flock anti-tumpang-tindih, start-all idempotent, log) + contoh
+systemd user timer/cron tiap 2 menit di `deploy/`.
+
 ## CI Five-Gate
 Workflow `.github/workflows/ci.yml` menjalankan lima gate, actions dipin
 SHA 40 karakter, `persist-credentials: false`, permissions `contents: read`:
@@ -53,7 +74,7 @@ SHA 40 karakter, `persist-credentials: false`, permissions `contents: read`:
 - **G3 PostgreSQL 16**: `scripts/ci_migration_check.py` migrasi 0001–0014
   berurutan + verifikasi RLS FORCE, lalu suite penetrasi RLS live.
 - **G4 Matriks MCP**: `scripts/ci_mcp_matrix_check.py` 9 server
-  healthz/auth 401-200/tools-list 4/4/4/3/3/3/3/17/9.
+  healthz/auth 401-200/tools-list 5/5/5/3/4/4/4/17/9.
 - **G5 Docker**: `docker build` + `docker compose config` valid.
 
 ## Marketplace MCP — hardening P0 (v0.9.0)

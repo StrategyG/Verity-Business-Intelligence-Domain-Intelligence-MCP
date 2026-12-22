@@ -553,6 +553,12 @@ class VerityFinanceMcpService:
         }
 
     # --- wrapper async: kerja sinkron di threadpool -------------------------
+    def list_audit_runs(self, tenant_id: str, limit: int = 20, offset: int = 0) -> dict:
+        return self.store.list_runs(tenant_id, limit, offset)
+
+    async def list_audit_runs_async(self, *args, **kwargs) -> dict:
+        return await asyncio.to_thread(self.list_audit_runs, *args, **kwargs)
+
     async def ingest_finance_statement_async(self, *args, **kwargs) -> dict:
         return await asyncio.to_thread(self.ingest_finance_statement, *args, **kwargs)
 
@@ -641,6 +647,15 @@ def create_server(service: VerityFinanceMcpService, host: str = "127.0.0.1", por
         return await guard.run_tool(
             tenant_id, "generate_finance_audit_pack", lambda: service.generate_finance_audit_pack_async(
             tenant_id, audit_run_id, output_format=output_format))
+
+    @mcp.tool()
+    async def list_finance_audit_runs(ctx: Context, limit: int = 20,
+                                      offset: int = 0) -> dict:
+        """Daftar metadata audit run Finance tenant ini (ID/periode/hash, tanpa PII) untuk menemukan audit_run_id; pagination limit 1..100."""
+        tenant_id = await resolve_tenant(service.auth, ctx)
+        return await guard.run_tool(
+            tenant_id, "list_finance_audit_runs",
+            lambda: service.list_audit_runs_async(tenant_id, limit, offset))
 
     return mcp
 

@@ -83,7 +83,8 @@ class TestFinanceP0(unittest.TestCase):
         tools = asyncio.run(create_finance_server(self.svc).list_tools())
         self.assertEqual({t.name for t in tools}, {
             "ingest_finance_statement", "reconcile_cash_and_invoices",
-            "analyze_cashflow_and_anomalies", "generate_finance_audit_pack"})
+            "analyze_cashflow_and_anomalies", "generate_finance_audit_pack",
+            "list_finance_audit_runs"})
         for tool in tools:
             props = set(tool.inputSchema.get("properties", {}))
             for banned in ("api_key", "file_uri", "raw_account_no"):
@@ -180,7 +181,8 @@ class TestInventoryP0(unittest.TestCase):
         tools = asyncio.run(create_inventory_server(self.svc).list_tools())
         self.assertEqual({t.name for t in tools}, {
             "ingest_inventory_report", "reconcile_inventory_and_returns",
-            "analyze_stock_health_and_claims", "generate_inventory_audit_pack"})
+            "analyze_stock_health_and_claims", "generate_inventory_audit_pack",
+            "list_inventory_audit_runs"})
         for tool in tools:
             props = set(tool.inputSchema.get("properties", {}))
             for banned in ("api_key", "file_uri", "raw_account_no"):
@@ -305,7 +307,7 @@ class TestSmokeHttpStdio(unittest.TestCase):
                 status, _, raw = _rpc(port, KEY_A, "tools/list", {}, session=session)
                 self.assertEqual(status, 200)
                 tools = _parse(raw)["result"]["tools"]
-                self.assertEqual(len(tools), 4)
+                self.assertEqual(len(tools), 5)
                 name, args = ingest_args
                 status, _, raw = _rpc(port, KEY_A, "tools/call",
                                       {"name": name, "arguments": args}, session=session)

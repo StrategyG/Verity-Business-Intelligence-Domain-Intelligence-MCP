@@ -24,10 +24,15 @@ benchmark lintas seller, pelatihan model, atau pemasaran.
 ## 3. Kategori data dan minimisasi
 
 Data yang diminta hanya: ekspor pesanan, laporan penghasilan/settlement,
-dan HPP per SKU periode [30 hari]. Pengendali **dianjurkan menghapus kolom
-data pembeli** (nama, telepon, alamat, username) sebelum menyerahkan
-berkas. Sistem membuang kolom tersebut saat parsing dan mengosongkan nomor
-resi sebelum penyimpanan; yang disimpan adalah baris canonical hasil parse,
+dan HPP per SKU periode [30 hari]. Menghapus kolom data pembeli (nama,
+telepon, alamat, username) adalah **prasyarat penyerahan berkas**, bukan
+anjuran: untuk pilot data nyata operator wajib menjalankan mode ketat
+`VERITY_STRICT_PII=1`, yang menolak ingest dataset yang masih memuat
+kolom PII pembeli (pesan penolakan menyebut nama kolom saja, tanpa nilai;
+dataset ditolak tidak disimpan). Di luar mode ketat (mis. dataset
+sintetis/uji), sistem membuang kolom tersebut saat parsing, mencatat
+`pii_columns_dropped`/`pii_warning`, dan mengosongkan nomor resi sebelum
+penyimpanan; yang disimpan adalah baris canonical hasil parse,
 bukan berkas mentah. Nomor rekening/NPWP/izin penuh tidak diterima — hanya
 4 digit terakhir bila relevan. Data bisnis canonical (nomor pesanan, SKU,
 nominal) tetap diperlakukan sebagai data sensitif.

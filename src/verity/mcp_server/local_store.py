@@ -26,6 +26,8 @@ import threading
 import uuid
 from pathlib import Path
 
+from verity.mcp_server.p0_common import list_runs_page, run_summary, validate_pagination
+
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 REPORT_TYPES = ("orders", "settlements", "sku_cogs")
 
@@ -136,3 +138,20 @@ class FileAuditStore:
         if not entry or entry.get("tenant_id") != tenant_id:
             return None
         return entry["result"]
+
+    def list_runs(self, tenant_id: str, limit: int = 20, offset: int = 0,
+                  id_field: str = "audit_run_id") -> dict:
+        validate_pagination(limit, offset)
+        summaries = []
+        for path in (self._tenant_root(tenant_id) / "runs").glob("*.json"):
+            if not _RUN_ID_RE.match(path.stem):
+                continue
+            try:
+                entry = self._read_json(path)
+            except (OSError, ValueError):
+                continue
+            if not entry or entry.get("tenant_id") != tenant_id:
+                continue
+            summaries.append(run_summary(path.stem, entry.get("stored_at"),
+                                         entry.get("result") or {}, id_field))
+        return list_runs_page(summaries, limit, offset, id_field)
