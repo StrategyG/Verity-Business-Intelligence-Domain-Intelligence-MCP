@@ -35,6 +35,17 @@ python3 scripts/check_zero_float.py
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
+## CI Five-Gate
+Workflow `.github/workflows/ci.yml` menjalankan lima gate, actions dipin
+SHA 40 karakter, `persist-credentials: false`, permissions `contents: read`:
+- **G1 Static**: zero-float (28+21 berkas) + secret scan pola umum.
+- **G2 Unit**: pytest + unittest, Python 3.11/3.12.
+- **G3 PostgreSQL 16**: `scripts/ci_migration_check.py` migrasi 0001–0013
+  berurutan + verifikasi RLS FORCE, lalu suite penetrasi RLS live.
+- **G4 Matriks MCP**: `scripts/ci_mcp_matrix_check.py` 9 server
+  healthz/auth 401-200/tools-list 4/4/4/3/3/3/3/17/9.
+- **G5 Docker**: `docker build` + `docker compose config` valid.
+
 ## Marketplace MCP — hardening P0 (v0.9.0)
 
 Pilar Marketplace diperbaiki pada rilis v0.9.0 (PR #1); Finance dan
