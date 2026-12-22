@@ -7,6 +7,15 @@ dinamis); angka komponen historis adalah penanda rilis lama.
 
 ## Belum dirilis
 
+- Purge PostgreSQL + backup lifecycle: migrasi 0015 fungsi
+  `verity_retention_purge` SECURITY DEFINER tenant-scoped (plafon 90
+  hari di database, app user tanpa EXECUTE, dry-run per tabel,
+  idempotent) + audit `retention_purge_audit` append-only hash tenant;
+  CLI `retention_purge.py --postgres`; backup rotasi mengikuti retensi
+  sama (umur nama berkas UTC, >90 ditolak) + drill restore PG16
+  terverifikasi 63 tabel. Jejak governance append-only dan
+  konfigurasi/referensi tenant tidak dihapus (alasan di migrasi 0015).
+
 - Keamanan HITL + anti-replay: approval hanya principal terautentikasi
   ber-role `approver` dari pemetaan kredensial operator
   (`VERITY_PRINCIPALS_JSON` / `VERITY_PRINCIPAL_ID`+`VERITY_PRINCIPAL_ROLES`),

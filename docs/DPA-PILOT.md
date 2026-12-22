@@ -66,10 +66,13 @@ tertulis. Daftar subprosesor lain: [hosting/penyimpanan, bila ada].
   Pengendali paling lambat [7] hari sesudah purge.
 - Pengendali dapat meminta penghapusan lebih awal kapan pun; permintaan
   dipenuhi dengan mekanisme yang sama.
-- Batas jujur: purge otomatis terjadwal dan purge jalur PostgreSQL belum
-  berjalan — selama pilot, purge adalah tindakan operator terjadwal
-  manual yang dicatat, bukan proses latar otomatis. Backup, bila ada,
-  mengikuti retensi yang sama dan dinyatakan terpisah: [kebijakan backup].
+- Jalur PostgreSQL memakai fungsi purge tenant-scoped di database
+  (migrasi 0015, plafon 90 hari ditegakkan database) dengan audit purge
+  append-only tanpa PII. Backup mengikuti retensi yang sama: rotasi
+  otomatis menghapus backup lebih tua dari retensi (plafon 90 hari).
+- Batas jujur: purge terjadwal di dalam aplikasi belum berjalan —
+  selama pilot, purge adalah tindakan operator terjadwal (cron) yang
+  dicatat, bukan proses latar otomatis.
 
 ## 7. Hak subjek data
 
