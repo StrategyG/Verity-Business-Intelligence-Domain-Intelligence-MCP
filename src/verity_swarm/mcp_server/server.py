@@ -32,7 +32,7 @@ from verity.mcp_server.overlay_common import (
 )
 from verity.mcp_server.p0_common import (
     FilePillarStore, HardeningConfig, ProductionGuard, VERITY_VERSION,
-    decode_upload_base64, resolve_tenant, run_pillar_server,
+    decode_upload_base64, resolve_principal, resolve_tenant, run_pillar_server,
 )
 from verity_swarm.domain.orchestrator import (
     AGENT_PORTFOLIO_V2, SwarmOrchestrator, VerityAgentEnvelope,
@@ -163,13 +163,16 @@ class SwarmService:
         return serialize(entry)
 
     def approve_hitl_action(self, tenant_id, idempotency_key, fencing_token,
-                            approver) -> dict:
+                            principal=None, decision="APPROVED") -> dict:
+        # Identitas approver hanya dari principal terautentikasi; tidak
+        # ada argumen approver bebas di schema tool.
         entry = self._transact(
             tenant_id,
             lambda orch, ledger, canary: orch.approve_and_dispatch_hitl(
                 tenant_id, req_str(idempotency_key, "idempotency_key", 128),
                 req_str(fencing_token, "fencing_token", 128),
-                req_str(approver, "approver", 200)))
+                principal=principal,
+                decision=req_str(decision, "decision", 16)))
         return serialize(entry)
 
     # --- recovery ledger persisten ------------------------------------------------
@@ -383,6 +386,12 @@ def create_server(service: SwarmService, host: str = "127.0.0.1",
         return await guard.run_tool(
             tenant_id, name, lambda: asyncio.to_thread(fn, tenant_id))
 
+    async def _run_principal(ctx, name, fn):
+        principal = await resolve_principal(service.auth, ctx)
+        return await guard.run_tool(
+            principal.tenant_id, name,
+            lambda: asyncio.to_thread(fn, principal))
+
     @mcp.tool()
     async def list_swarm_agents(ctx: Context) -> dict:
         """Katalog 14 agen registri allowlist (bukan agen otonom) + jumlah tool unik."""
@@ -431,11 +440,13 @@ def create_server(service: SwarmService, host: str = "127.0.0.1",
 
     @mcp.tool()
     async def approve_hitl_action(ctx: Context, idempotency_key: str,
-                                  fencing_token: str, approver: str) -> dict:
-        """Setujui+dispatch aksi HITL dengan fencing_token yang benar."""
-        return await _run(ctx, "approve_hitl_action", lambda t:
-            service.approve_hitl_action(t, idempotency_key, fencing_token,
-                                        approver))
+                                  fencing_token: str,
+                                  decision: str = "APPROVED") -> dict:
+        """Putuskan aksi HITL tepat sekali; identitas approver dari principal terautentikasi ber-role approver, bukan argumen."""
+        return await _run_principal(ctx, "approve_hitl_action", lambda pr:
+            service.approve_hitl_action(pr.tenant_id, idempotency_key,
+                                        fencing_token, principal=pr,
+                                        decision=decision))
 
     @mcp.tool()
     async def register_recovery_ticket(ctx: Context, claim_reference_no: str,

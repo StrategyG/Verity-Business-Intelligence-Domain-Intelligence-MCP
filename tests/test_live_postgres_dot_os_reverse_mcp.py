@@ -26,7 +26,7 @@ class TestLivePostgresDotOSReverseMCP(unittest.TestCase):
     def test_rls_append_only_view_dan_sinkronisasi_server(self):
         import psycopg
 
-        from verity.api.auth import ApiKeyAuthenticator
+        from verity.api.auth import ApiKeyAuthenticator, AuthenticatedPrincipal
         from verity_dot_os.mcp_server.server import DotOSService
         from verity_dot_os.platform.b2b_trust_and_registry import (
             DotToDotB2BTrustLayer,
@@ -50,7 +50,7 @@ class TestLivePostgresDotOSReverseMCP(unittest.TestCase):
             idempotency_key=f"live-{uuid.uuid4().hex}")
         self.assertTrue(trig["dispatched"])
         done = svc.approve_hitl(t_a, trig["canonical_incident_key"],
-                                trig["fencing_token"], "pemilik-a")
+                                trig["fencing_token"], principal=AuthenticatedPrincipal(t_a, "pemilik-a", frozenset({"approver"})))
         self.assertEqual(done["hitl_status"], "APPROVED")
         cp = DotToDotB2BTrustLayer.hash_counterparty_id(
             "PT-LIVE-001", salt="garam-uji")

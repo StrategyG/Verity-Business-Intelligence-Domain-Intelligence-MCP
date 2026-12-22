@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 import unittest
 
+from verity.api.auth import AuthenticatedPrincipal
 from verity_dot_os.core.security import PiiLeakError
 from verity_dot_os.platform.reverse_mcp import (
     ADVISORY_NOTE,
@@ -133,10 +134,10 @@ class TestVerityReverseMCP10Cases(unittest.TestCase):
         eng = ReverseMCPTriggerEngine(webhook_secret=SECRET)
         rule = ReverseMCPTriggerRule(TENANT_ID, "TRIG_ESCROW_SLA_CRITICAL", "MARKETPLACE", Decimal("1000000.00"))
         res = eng.evaluate_and_dispatch(rule, "ORD-777", Decimal("2000000.00"), "Kirim CSV klaim", now_epoch=1700000000)
-        approved = eng.approve_with_fencing_token(res.canonical_incident_key, res.fencing_token, "cfo@verity.id")
+        approved = eng.approve_with_fencing_token(res.canonical_incident_key, res.fencing_token, principal=AuthenticatedPrincipal(TENANT_ID, "cfo", frozenset({"approver"})))
         self.assertEqual(approved["status"], "APPROVED")
         with self.assertRaises(StaleFencingTokenError):
-            eng.approve_with_fencing_token(res.canonical_incident_key, res.fencing_token, "cfo@verity.id")
+            eng.approve_with_fencing_token(res.canonical_incident_key, res.fencing_token, principal=AuthenticatedPrincipal(TENANT_ID, "cfo", frozenset({"approver"})))
 
     def test_rmcp_tc10_advisory_disclaimer_and_sql_0013_hardening(self) -> None:
         eng = ReverseMCPTriggerEngine(webhook_secret=SECRET)

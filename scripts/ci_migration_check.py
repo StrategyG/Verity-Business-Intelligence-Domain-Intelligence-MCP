@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate G3: migrasi 0001-0013 berurutan ke PostgreSQL + verifikasi RLS FORCE.
+"""Gate G3: migrasi 0001-0014 berurutan ke PostgreSQL + verifikasi RLS FORCE.
 
 Env: PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE (psql) atau DATABASE_URL
 postgresql://user:pass@host:port/db. Gagal keras bila migrasi hilang.
@@ -7,7 +7,7 @@ postgresql://user:pass@host:port/db. Gagal keras bila migrasi hilang.
 import glob, os, re, subprocess, sys
 from urllib.parse import urlparse, unquote
 
-EXPECTED = list(range(1, 14))
+EXPECTED = list(range(1, 15))
 
 def psql_args():
     url = os.getenv("ADMIN_DATABASE_URL") or os.getenv("DATABASE_URL")
@@ -45,7 +45,7 @@ def main():
     print(f"tables={tables} rls_force={rls}")
     if tables < 50 or rls < 30:
         raise SystemExit("GATE G3 FAIL: tabel/RLS di bawah ambang")
-    print("GATE G3 PASS: migrasi 0001-0013 + RLS FORCE")
+    print("GATE G3 PASS: migrasi 0001-0014 + RLS FORCE")
     return 0
 
 if __name__ == "__main__":

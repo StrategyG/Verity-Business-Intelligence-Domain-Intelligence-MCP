@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 from verity import __version__ as VERITY_VERSION
-from verity.api.auth import ApiKeyAuthenticator
+from verity.api.auth import ApiKeyAuthenticator, AuthenticatedPrincipal
 from verity_compliance.mcp_server.server import (
     ComplianceService, create_server as create_compliance)
 from verity_lead_risk.mcp_server.server import (
@@ -206,11 +206,13 @@ class TestSchemaDanAlurDomain(unittest.TestCase):
             # restart service: state tetap ada
             svc2 = SwarmService(_auth(), environ=env)
             done = svc2.approve_hitl_action(
-                TENANT_A, "hitl-1", entry["fencing_token"], "pemilik")
+                TENANT_A, "hitl-1", entry["fencing_token"],
+                principal=AuthenticatedPrincipal(TENANT_A, "pemilik", frozenset({"approver"})))
             self.assertEqual(done["status"], "DISPATCHED")
             with self.assertRaises(Exception):  # tenant B tidak melihat antrean A
                 svc2.approve_hitl_action(TENANT_B, "hitl-1",
-                                         entry["fencing_token"], "pemilik")
+                                         entry["fencing_token"],
+                                         principal=AuthenticatedPrincipal(TENANT_B, "pemilik", frozenset({"approver"})))
             ticket = svc.register_recovery_ticket(TENANT_A, "CLM-1", "5000000")
             again = svc.register_recovery_ticket(TENANT_A, "CLM-1", "5000000")
             self.assertTrue(again["idempotent_replay"])
