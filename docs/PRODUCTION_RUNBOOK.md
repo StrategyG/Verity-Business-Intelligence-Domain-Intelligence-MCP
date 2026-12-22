@@ -24,7 +24,7 @@ pengembangan — daemon tidak jalan; entrypoint/compose YAML/wheel terbukti).
 2. `docker compose --profile postgres up -d` (port host bind 127.0.0.1;
    ekspos keluar hanya lewat reverse proxy TLS / Secure MCP Tunnel).
 3. Verifikasi tiap server: `GET /healthz` ok + versi, initialize tanpa
-   auth 401, dengan auth 200, tools/list sesuai (4/4/4/3/3/3/3/17/9).
+   auth 401, dengan auth 200, tools/list sesuai (5/5/5/3/4/4/4/17/9).
    Otomatis: `python scripts/pilot_readiness_check.py` (port uji terisolasi).
 
 ## Migrasi PostgreSQL 0001–0015
@@ -125,3 +125,16 @@ ada (akses seller + persetujuan terpisah).
       hitung independen + isolasi tenant (`scripts/pilot_readiness_check.py`).
 - [x] Drill backup/restore PostgreSQL lokal (101 baris, 60 tabel).
 - [x] Suite hijau + zero-float; lisensi proprietary.
+
+
+## Watchdog stack lokal + mode ketat PII
+
+- `deploy/watchdog/verity-stack-watch.sh`: periksa 9 pilar, start-all
+  idempotent bila ada yang mati, flock anti-tumpang-tindih, log di
+  `logs/verity-stack-watch.log`. Pasang systemd user timer
+  (`deploy/systemd/verity-stack-watch.{service,timer}`, 2 menit) atau
+  cron contoh `deploy/cron/verity.cron.example`. Salin skrip ke samping
+  `verity-stack.sh` stack lokal sebelum diaktifkan.
+- Pilot data nyata wajib `VERITY_STRICT_PII=1` pada server
+  Marketplace/Inventory (dataset berkolom PII pembeli ditolak, tidak
+  disimpan); lihat `docs/DPA-PILOT.md` Pasal 3.

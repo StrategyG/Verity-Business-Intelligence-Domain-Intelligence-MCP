@@ -61,6 +61,7 @@ class TestMarketplaceP0(unittest.TestCase):
                 "reconcile_settlement_and_fees",
                 "calculate_sku_profit_and_margin",
                 "generate_audit_leakage_report",
+                "list_marketplace_audit_runs",
             },
         )
         for tool in tools:

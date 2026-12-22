@@ -3,13 +3,13 @@
 import json, os, subprocess, sys, tempfile, time, urllib.request, urllib.error
 
 SERVERS = [
-    ("marketplace", "verity.mcp_server.server", 4),
-    ("finance", "verity_finance.mcp_server.server", 4),
-    ("inventory", "verity_inventory.mcp_server.server", 4),
+    ("marketplace", "verity.mcp_server.server", 5),
+    ("finance", "verity_finance.mcp_server.server", 5),
+    ("inventory", "verity_inventory.mcp_server.server", 5),
     ("gateway", "verity_gateway.mcp_server.server", 3),
-    ("compliance", "verity_compliance.mcp_server.server", 3),
-    ("lead_risk", "verity_lead_risk.mcp_server.server", 3),
-    ("marketing", "verity_marketing.mcp_server.server", 3),
+    ("compliance", "verity_compliance.mcp_server.server", 4),
+    ("lead_risk", "verity_lead_risk.mcp_server.server", 4),
+    ("marketing", "verity_marketing.mcp_server.server", 4),
     ("swarm", "verity_swarm.mcp_server.server", 17),
     ("dot_os", "verity_dot_os.mcp_server.server", 9),
 ]

@@ -1,0 +1,12 @@
+[Unit]
+Description=Verity stack watchdog (nyalakan ulang pilar mati)
+After=network.target
+
+[Service]
+Type=oneshot
+# Sesuaikan path instalasi; contoh stack lokal tunnel ChatGPT.
+Environment=VERITY_STACK_SH=%h/workspace/chatgpt-verity-plugin/tunnel/verity-stack.sh
+ExecStart=%h/workspace/chatgpt-verity-plugin/tunnel/verity-stack-watch.sh
+
+[Install]
+WantedBy=default.target

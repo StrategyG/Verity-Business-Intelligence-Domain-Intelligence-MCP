@@ -7,3 +7,5 @@
 # Ingestion watcher tiap 15 menit (folder masuk per tenant; env
 # VERITY_INBOX_DIR/VERITY_DATA_DIR/VERITY_WATCHER_TENANTS dari operator).
 */15 * * * * cd /opt/verity/repo && .venv/bin/python scripts/ingestion_watcher.py --once >> /var/log/verity-watcher.log 2>&1
+# Watchdog stack lokal tiap 2 menit (nyalakan ulang pilar mati; idempotent).
+*/2 * * * * VERITY_STACK_SH=$HOME/workspace/chatgpt-verity-plugin/tunnel/verity-stack.sh $HOME/workspace/chatgpt-verity-plugin/tunnel/verity-stack-watch.sh

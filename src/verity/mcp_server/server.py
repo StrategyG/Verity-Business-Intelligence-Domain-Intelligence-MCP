@@ -32,6 +32,7 @@ from verity.db.repositories import PostgresAuditRepository
 from verity.db.rls_session import build_async_session_factory
 from verity.domain.decimal_math import parse_indonesian_number
 from verity.ingest.csv_parser import compute_upload_idempotency_hash, parse_report_in_memory
+from verity.ingest.pii_scrubber import strict_pii_enabled
 from verity.ingest.pipeline_service import (
     DEFAULT_FEE_RULES_PATH,
     DEFAULT_SCHEMA_PATH,
@@ -98,10 +99,12 @@ class VerityMcpService:
         store: FileAuditStore | None = None,
         pg_repo: PostgresAuditRepository | None = None,
         data_dir: str | Path | None = None,
+        environ=None,
     ):
         self.auth = authenticator if authenticator is not None else ApiKeyAuthenticator()
         self.store = store if store is not None else FileAuditStore(data_dir)
         self.pg_repo = pg_repo
+        self.environ = environ
         # Serialisasi ingest per (tenant, report_type) saja: cek duplikat +
         # parse + simpan harus atomik terhadap ingest sejenis yang bersamaan,
         # tanpa memblokir tenant/report_type lain.
@@ -161,7 +164,9 @@ class VerityMcpService:
         if existing is not None and existing.get("idempotency_hash") == idem_hash:
             return self._ingest_response(existing, status="DUPLICATE_SKIPPED", duplicate=True)
 
-        parsed = parse_report_in_memory(file_bytes, tenant_id, report_type, schema_path, filename=safe_name)
+        parsed = parse_report_in_memory(
+            file_bytes, tenant_id, report_type, schema_path, filename=safe_name,
+            strict_pii=strict_pii_enabled(self.environ))
         rows = []
         for row in parsed["rows"]:
             clean = dict(row)
@@ -180,6 +185,9 @@ class VerityMcpService:
             "rows_parsed": parsed["rows_parsed"],
             "detected_sheet": parsed["detected_sheet"],
             "detected_header_row": parsed["detected_header_row"],
+            "pii_columns_dropped": parsed.get("pii_columns_dropped", []),
+            "pii_warning": parsed.get("pii_warning"),
+            "strict_pii_mode": parsed.get("strict_pii_mode", False),
             "rows": rows,
             "ingested_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -206,6 +214,9 @@ class VerityMcpService:
             "rows_quarantined_status": "unknown_parser_does_not_track",
             "schema_warnings": None,
             "schema_warnings_status": "unknown_parser_does_not_track",
+            "pii_columns_dropped": record.get("pii_columns_dropped", []),
+            "pii_warning": record.get("pii_warning"),
+            "strict_pii_mode": record.get("strict_pii_mode", False),
             "idempotency_hash": record["idempotency_hash"],
         }
 
@@ -444,6 +455,12 @@ class VerityMcpService:
         }
 
     # --- wrapper async: kerja sinkron di threadpool -------------------------
+    def list_audit_runs(self, tenant_id: str, limit: int = 20, offset: int = 0) -> dict:
+        return self.store.list_runs(tenant_id, limit, offset)
+
+    async def list_audit_runs_async(self, *args, **kwargs) -> dict:
+        return await asyncio.to_thread(self.list_audit_runs, *args, **kwargs)
+
     async def ingest_marketplace_report_async(self, *args, **kwargs) -> dict:
         return await asyncio.to_thread(self.ingest_marketplace_report, *args, **kwargs)
 
@@ -463,7 +480,7 @@ def build_default_service(environ=None) -> VerityMcpService:
     if database_url:
         pg_repo = PostgresAuditRepository(build_async_session_factory(database_url))
     authenticator = ApiKeyAuthenticator.from_env(pg_repo=pg_repo, environ=env)
-    return VerityMcpService(authenticator=authenticator, pg_repo=pg_repo, data_dir=env.get("VERITY_DATA_DIR"))
+    return VerityMcpService(authenticator=authenticator, pg_repo=pg_repo, data_dir=env.get("VERITY_DATA_DIR"), environ=env)
 
 
 async def _resolve_tenant(service: VerityMcpService, ctx, environ=None) -> str:
@@ -569,6 +586,15 @@ def create_server(service: VerityMcpService, host: str = "127.0.0.1", port: int 
         tenant_id = await _resolve_tenant(service, ctx)
         return await guard.run_tool(
             tenant_id, "generate_audit_leakage_report", lambda: service.generate_audit_leakage_report_async(tenant_id, audit_run_id, output_format))
+
+    @mcp.tool()
+    async def list_marketplace_audit_runs(ctx: Context, limit: int = 20,
+                                          offset: int = 0) -> dict:
+        """Daftar metadata audit run Marketplace tenant ini (ID/periode/hash, tanpa PII) untuk menemukan audit_run_id; pagination limit 1..100."""
+        tenant_id = await _resolve_tenant(service, ctx)
+        return await guard.run_tool(
+            tenant_id, "list_marketplace_audit_runs",
+            lambda: service.list_audit_runs_async(tenant_id, limit, offset))
 
     return mcp
 

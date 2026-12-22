@@ -7,6 +7,15 @@ dinamis); angka komponen historis adalah penanda rilis lama.
 
 ## Belum dirilis
 
+- Final hardening: tool daftar audit run read-only tenant-scoped di enam
+  server berlaporan persisten (Marketplace/Finance/Inventory/Compliance/
+  Lead Risk/Marketing; metadata tanpa PII, pagination limit 1..100) —
+  total 56 tool (5/5/5/3/4/4/4/17/9), matriks CI G4 diperbarui. Mode
+  ketat PII `VERITY_STRICT_PII=1` menolak ingest yang masih memuat kolom
+  PII pembeli (prasyarat DPA pilot data nyata); default scrub +
+  pii_warning tercatat. Watchdog stack lokal
+  `deploy/watchdog/verity-stack-watch.sh` + systemd user timer/cron.
+
 - Ingestion watcher Marketplace: folder masuk per tenant ber-hash
   (`VERITY_INBOX_DIR/<sha256(tenant)>/{orders,settlements,cogs}/`),
   polling `--once`/`--watch` stdlib saja, ingest lewat jalur tool MCP

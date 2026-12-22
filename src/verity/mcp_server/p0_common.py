@@ -89,6 +89,44 @@ class IngestLocks:
             return lock
 
 
+# --- daftar audit run (metadata saja, tanpa PII) -------------------------------
+_RUN_SUMMARY_KEYS = (
+    "audit_period_start", "audit_period_end", "period_start", "period_end",
+    "as_of_date", "marketplace", "completeness_status", "status",
+    "evidence_bundle_hash",
+)
+
+
+def validate_pagination(limit: int = 20, offset: int = 0) -> tuple[int, int]:
+    if isinstance(limit, bool) or not isinstance(limit, int) or not (1 <= limit <= 100):
+        raise ValueError("ERR_VALIDATION_FAILED: limit harus int 1..100.")
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise ValueError("ERR_VALIDATION_FAILED: offset harus int >= 0.")
+    return limit, offset
+
+
+def run_summary(run_id: str, stored_at, result: dict, id_field: str = "audit_run_id") -> dict:
+    """Metadata run aman: ID + waktu + whitelist field non-PII saja."""
+    out = {id_field: run_id, "stored_at": stored_at}
+    if isinstance(result, dict):
+        for key in _RUN_SUMMARY_KEYS:
+            value = result.get(key)
+            if isinstance(value, (str, int)) and not isinstance(value, bool):
+                out[key] = value
+    return out
+
+
+def list_runs_page(summaries: list[dict], limit: int, offset: int,
+                   id_field: str = "audit_run_id") -> dict:
+    limit, offset = validate_pagination(limit, offset)
+    ordered = sorted(summaries,
+                     key=lambda r: (str(r.get("stored_at") or ""), str(r.get(id_field) or "")),
+                     reverse=True)
+    page = ordered[offset:offset + limit]
+    return {"runs": page, "total": len(ordered), "limit": limit,
+            "offset": offset, "has_more": offset + len(page) < len(ordered)}
+
+
 class FilePillarStore:
     """Store berkas JSON tenant-scoped untuk satu pilar (uploads + runs + state)."""
 
@@ -214,6 +252,25 @@ class FilePillarStore:
         if not entry or entry.get("tenant_id") != tenant_id:
             return None
         return entry["result"]
+
+    def list_runs(self, tenant_id: str, limit: int = 20, offset: int = 0,
+                  id_field: str = "audit_run_id") -> dict:
+        """Daftar metadata run tenant ini saja; berkas rusak dilewati."""
+        validate_pagination(limit, offset)
+        runs_dir = self._tenant_root(tenant_id) / "runs"
+        summaries = []
+        for path in runs_dir.glob("*.json"):
+            if not _RUN_ID_RE.match(path.stem):
+                continue
+            try:
+                entry = self._read_json(path)
+            except (OSError, ValueError):
+                continue
+            if not entry or entry.get("tenant_id") != tenant_id:
+                continue
+            summaries.append(run_summary(path.stem, entry.get("stored_at"),
+                                         entry.get("result") or {}, id_field))
+        return list_runs_page(summaries, limit, offset, id_field)
 
 
 async def resolve_tenant(authenticator: ApiKeyAuthenticator, ctx, environ=None) -> str:

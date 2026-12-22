@@ -35,7 +35,7 @@ data + backup.
    - `docker compose -f docker-compose.prod.yml ps` semua healthy.
    - `curl http://127.0.0.1:8000/healthz` ok versi; ulangi 8010–8080.
    - Initialize tanpa auth 401, dengan Bearer 200; tools/list
-     4/4/4/3/3/3/3/17/9 (total 50).
+     5/5/5/3/4/4/4/17/9 (total 56).
    - Otomatis lokal: `python scripts/ci_mcp_matrix_check.py`.
 4. Backup + purge terjadwal: contoh `deploy/cron/verity.cron.example`
    atau systemd timer `deploy/systemd/verity-backup.timer` +
@@ -76,7 +76,7 @@ Untuk mesin Linux yang menjalankan server+poller tunnel langsung
 
 - [ ] Target mesin/domain dipilih operator; env wajib terisi jalur aman.
 - [ ] Compose/systemd naik sesudah restart mesin (bukti, bukan asumsi).
-- [ ] Healthz 9 pilar + initialize 401/200 + tools/list 50 tool.
+- [ ] Healthz 9 pilar + initialize 401/200 + tools/list 56 tool.
 - [ ] Backup pertama + drill restore ke database kosong di target.
 - [ ] Purge dry-run terjadwal terbaca operator; DPA final review hukum.
 - [ ] TLS/tunnel terverifikasi dari luar; port MCP tidak terbuka polos.
@@ -85,3 +85,16 @@ Untuk mesin Linux yang menjalankan server+poller tunnel langsung
 
 Sampai semua tercentang dengan bukti: **pilot-ready, bukan
 production-ready**.
+
+
+## Watchdog stack lokal + mode ketat PII
+
+- `deploy/watchdog/verity-stack-watch.sh`: periksa 9 pilar, start-all
+  idempotent bila ada yang mati, flock anti-tumpang-tindih, log di
+  `logs/verity-stack-watch.log`. Pasang systemd user timer
+  (`deploy/systemd/verity-stack-watch.{service,timer}`, 2 menit) atau
+  cron contoh `deploy/cron/verity.cron.example`. Salin skrip ke samping
+  `verity-stack.sh` stack lokal sebelum diaktifkan.
+- Pilot data nyata wajib `VERITY_STRICT_PII=1` pada server
+  Marketplace/Inventory (dataset berkolom PII pembeli ditolak, tidak
+  disimpan); lihat `docs/DPA-PILOT.md` Pasal 3.

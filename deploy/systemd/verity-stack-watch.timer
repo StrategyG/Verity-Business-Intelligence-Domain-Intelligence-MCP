@@ -1,0 +1,10 @@
+[Unit]
+Description=Periksa stack Verity tiap 2 menit
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+Unit=verity-stack-watch.service
+
+[Install]
+WantedBy=timers.target
