@@ -27,11 +27,11 @@ pengembangan — daemon tidak jalan; entrypoint/compose YAML/wheel terbukti).
    auth 401, dengan auth 200, tools/list sesuai (4/4/4/3/3/3/3/17/9).
    Otomatis: `python scripts/pilot_readiness_check.py` (port uji terisolasi).
 
-## Migrasi PostgreSQL 0001–0014
+## Migrasi PostgreSQL 0001–0015
 Terapkan berurutan: `for f in alembic/versions/0*.sql; do psql
 -v ON_ERROR_STOP=1 -f "$f"; done` (idempoten; RLS FORCE + policy tenant).
 Tenant jalur PostgreSQL harus UUID terdaftar. Bukti drill 22 Des 2026:
-0001–0014 bersih di PostgreSQL 16, 62 tabel.
+0001–0015 bersih di PostgreSQL 16, 63 tabel, RLS FORCE 51.
 
 ## Backup / restore
 - Backup: `scripts/backup_postgres.sh` (compose) atau jalur langsung
@@ -40,16 +40,28 @@ Tenant jalur PostgreSQL harus UUID terdaftar. Bukti drill 22 Des 2026:
 - Restore menimpa database: wajib `RESTORE_CONFIRM=yes`, checksum
   diverifikasi dulu. Drill terbukti: 101 baris tenant + 60 tabel sesudah
   restore; tanpa konfirmasi exit 2.
-- Jadwalkan backup harian + uji restore berkala ke database kosong.
+- Rotasi lifecycle: backup + checksum lebih tua dari `RETENTION_DAYS`
+  (plafon 90 ditegakkan skrip, >90 exit 2) dihapus otomatis tiap backup,
+  umur dari nama berkas UTC. Jadwalkan harian, mis. cron:
+  `15 2 * * * cd /srv/verity && DATABASE_URL=... BACKUP_DIR=/srv/verity/backups RETENTION_DAYS=90 bash scripts/backup_postgres.sh >> /var/log/verity-backup.log 2>&1`
+- Uji restore berkala ke database kosong. Drill 22 Des 2026: backup
+  PG16 lokal + rotasi menghapus 2 berkas kedaluwarsa + restore
+  `RESTORE_CONFIRM=yes` kembali 63 tabel.
 
 ## Retensi data tenant (DPA)
 Retensi dataset + audit run maksimum 90 hari (`VERITY_RETENTION_DAYS`
 memperpendek, >90 ditolak kode). Jadwalkan purge berkala per tenant:
 `python scripts/retention_purge.py --tenant-id <id>` (dry-run) lalu
 `--confirm PURGE`; log `purge_log.jsonl` tanpa PII jadi bukti, konfirmasi
-tertulis ke seller sesudahnya. DPA pilot: `docs/DPA-PILOT.md` (draf,
-review hukum sebelum tanda tangan). Purge PostgreSQL/terjadwal otomatis
-belum ada — tindakan operator tercatat selama pilot.
+tertulis ke seller sesudahnya. Jalur PostgreSQL (migrasi 0015):
+`ADMIN_DATABASE_URL=... python scripts/retention_purge.py --postgres
+--tenant-id <uuid>` dry-run per tabel, `--confirm PURGE` menghapus nyata
+lewat fungsi `verity_retention_purge` SECURITY DEFINER (plafon 90 di
+database, app user tanpa EXECUTE); audit `retention_purge_audit`
+append-only hash tenant + jumlah per tabel. Jadwalkan purge mingguan
+cron yang sama polanya dengan backup. DPA pilot: `docs/DPA-PILOT.md`
+(draf, review hukum sebelum tanda tangan). Purge terjadwal otomatis
+di dalam aplikasi belum ada — cron operator tercatat selama pilot.
 
 ## Rotasi key
 - Key tenant: buat key baru, tambah ke `VERITY_API_KEYS_JSON`, restart,

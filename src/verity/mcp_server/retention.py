@@ -15,10 +15,9 @@ tenant, bukan dataset) tidak disentuh. Setiap purge nyata dicatat append-only
 ke ``purge_log.jsonl`` di root data dir: hash tenant, jumlah berkas, waktu —
 tanpa tenant_id mentah, tanpa PII, tanpa isi data.
 
-Jalur PostgreSQL: tabel audit run/overlay punya ``created_at`` dan RLS;
-purge PG belum diotomasi di sini (perlu keputusan migrasi 0014 untuk fungsi
-purge SECURITY DEFINER per tenant — lihat docs/DPA-PILOT.md). Store berkas
-adalah jalur pilot saat ini.
+Jalur PostgreSQL: fungsi ``verity_retention_purge`` (migrasi 0015,
+SECURITY DEFINER tenant-scoped, plafon 90 di database) via CLI
+``scripts/retention_purge.py --postgres``; modul ini jalur berkas.
 """
 import hashlib
 import json
