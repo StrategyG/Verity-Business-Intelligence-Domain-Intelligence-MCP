@@ -42,6 +42,15 @@ Tenant jalur PostgreSQL harus UUID terdaftar. Bukti drill 22 Des 2026:
   restore; tanpa konfirmasi exit 2.
 - Jadwalkan backup harian + uji restore berkala ke database kosong.
 
+## Retensi data tenant (DPA)
+Retensi dataset + audit run maksimum 90 hari (`VERITY_RETENTION_DAYS`
+memperpendek, >90 ditolak kode). Jadwalkan purge berkala per tenant:
+`python scripts/retention_purge.py --tenant-id <id>` (dry-run) lalu
+`--confirm PURGE`; log `purge_log.jsonl` tanpa PII jadi bukti, konfirmasi
+tertulis ke seller sesudahnya. DPA pilot: `docs/DPA-PILOT.md` (draf,
+review hukum sebelum tanda tangan). Purge PostgreSQL/terjadwal otomatis
+belum ada — tindakan operator tercatat selama pilot.
+
 ## Rotasi key
 - Key tenant: buat key baru, tambah ke `VERITY_API_KEYS_JSON`, restart,
   verifikasi initialize 200 key baru, hapus key lama, restart, verifikasi

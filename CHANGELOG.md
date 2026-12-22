@@ -7,6 +7,13 @@ dinamis); angka komponen historis adalah penanda rilis lama.
 
 ## Belum dirilis
 
+- Data governance DPA + retensi sebagai kontrol sistem: `docs/DPA-PILOT.md`
+  (draf UU PDP, subprosesor ChatGPT/tunnel dinyatakan jujur), mesin purge
+  tenant-scoped idempotent + dry-run (`verity.mcp_server.retention`,
+  plafon 90 hari ditegakkan kode, log purge tanpa PII), CLI operator
+  `scripts/retention_purge.py` wajib konfirmasi eksplisit, penanda
+  `stored_at` pada audit run. Purge PostgreSQL/terjadwal belum otomatis.
+
 - Konsistensi rule-version Marketplace: provenance/report tidak lagi
   hardcode nama paket rule (`shopee_id_v2026_12`); keduanya diturunkan dari
   versi rule fee yang benar-benar dipakai menghitung finding
