@@ -26,7 +26,7 @@ import os
 import re
 import threading
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from verity.api.auth import ApiKeyAuthenticator, UnauthorizedTenantError
@@ -204,7 +204,7 @@ class FilePillarStore:
         with self._lock:
             root = self._tenant_root(tenant_id)
             self._write_json(root / "runs" / f"{run_id}.json",
-                             {"tenant_id": tenant_id, "result": audit_payload})
+                             {"tenant_id": tenant_id, "stored_at": datetime.now(timezone.utc).isoformat(), "result": audit_payload})
         return run_id
 
     def get_run(self, tenant_id: str, audit_run_id: str) -> dict | None:

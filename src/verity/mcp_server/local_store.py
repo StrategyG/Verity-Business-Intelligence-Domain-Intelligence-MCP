@@ -8,8 +8,8 @@ Desain P0:
   scrubber (kolom nama/telepon/alamat/username dibuang parser; nomor resi
   dikosongkan sebelum simpan), BUKAN file mentah. Batasnya: kolom canonical
   lain (order_sn, SKU, nominal) tetap data bisnis sensitif, jadi direktori
-  dibuat 0o700 dan berkas 0o600; retensi/penghapusan masih tanggung jawab
-  operator lokal.
+  dibuat 0o700 dan berkas 0o600; retensi maksimum 90 hari ditegakkan
+  ``retention.purge_expired`` + CLI operator (lihat docs/DPA-PILOT.md).
 - Tulis atomik (tmp + os.replace) agar restart di tengah tulis tidak merusak
   berkas sebelumnya.
 - Thread-safe untuk pemakaian threadpool: tulis di bawah lock; snapshot
@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import re
+from datetime import datetime, timezone
 import threading
 import uuid
 from pathlib import Path
@@ -125,7 +126,7 @@ class FileAuditStore:
         clean = {k: v for k, v in audit_payload.items() if k != "_domain_objects"}
         with self._lock:
             root = self._tenant_root(tenant_id)
-            self._write_json(root / "runs" / f"{run_id}.json", {"tenant_id": tenant_id, "result": clean})
+            self._write_json(root / "runs" / f"{run_id}.json", {"tenant_id": tenant_id, "stored_at": datetime.now(timezone.utc).isoformat(), "result": clean})
         return run_id
 
     def get_run(self, tenant_id: str, audit_run_id: str) -> dict | None:

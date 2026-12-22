@@ -55,7 +55,9 @@ Marketplace:
   gitignored, izin 0700/0600): baris canonical hasil parse yang sudah terscrub
   PII (bukan file mentah; nomor resi dikosongkan), hash idempotency, dan audit
   run — tahan restart. API key tidak disimpan. Batasnya: data bisnis canonical
-  tetap sensitif; retensi/penghapusan tanggung jawab operator.
+  tetap sensitif; retensi maksimum 90 hari ditegakkan kontrol sistem
+  (`scripts/retention_purge.py`, dry-run + konfirmasi eksplisit, log purge
+  tanpa PII; lihat `docs/DPA-PILOT.md`).
 - Reconcile punya completeness gate (dataset kurang/kosong = error menyebut
   datasetnya), mengekspos `store_ad_spend_idr`, dan menyertakan
   `completeness_status`, `provenance` (hash/baris/filename/periode tiap dataset
