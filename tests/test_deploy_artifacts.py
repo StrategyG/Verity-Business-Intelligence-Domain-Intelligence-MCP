@@ -37,6 +37,7 @@ class DeployArtifactsTest(unittest.TestCase):
         for pillar in PILLARS:
             self.assertIn(f"verity-pillar@{pillar}.service", target)
         for name in ["verity-backup.timer", "verity-purge.timer",
+                     "verity-watcher.service", "verity-watcher.timer",
                      "install-systemd.sh"]:
             self.assertTrue((base / name).exists(), name)
         purge = (base / "verity-purge.service").read_text()

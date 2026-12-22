@@ -1,0 +1,9 @@
+[Unit]
+Description=Verity ingestion watcher tiap 15 menit
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -4,3 +4,6 @@
 # Purge dry-run mingguan Senin 03:15 (laporan saja; purge nyata manual
 # --confirm PURGE sesudah operator membaca dry-run).
 15 3 * * 1 cd /opt/verity/repo && .venv/bin/python scripts/retention_purge.py --all-tenants >> /var/log/verity-purge.log 2>&1
+# Ingestion watcher tiap 15 menit (folder masuk per tenant; env
+# VERITY_INBOX_DIR/VERITY_DATA_DIR/VERITY_WATCHER_TENANTS dari operator).
+*/15 * * * * cd /opt/verity/repo && .venv/bin/python scripts/ingestion_watcher.py --once >> /var/log/verity-watcher.log 2>&1

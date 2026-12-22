@@ -7,6 +7,17 @@ dinamis); angka komponen historis adalah penanda rilis lama.
 
 ## Belum dirilis
 
+- Ingestion watcher Marketplace: folder masuk per tenant ber-hash
+  (`VERITY_INBOX_DIR/<sha256(tenant)>/{orders,settlements,cogs}/`),
+  polling `--once`/`--watch` stdlib saja, ingest lewat jalur tool MCP
+  existing (PII dibuang parser, nama file generik, duplikat hash
+  `DUPLICATE_SKIPPED` dari seen-hashes store, dataset berubah
+  menggantikan), file tidak valid/schema drift/symlink ke `quarantine/`
+  + sidecar alasan, lock flock per tenant (race tepat satu ingest),
+  audit JSONL tanpa PII/nama file mentah, tenant hanya konfigurasi
+  operator, tanpa pengiriman keluar; unit systemd watcher timer 15
+  menit + cron contoh + runbook. Unduh otomatis dari Shopee tidak ada.
+
 - Deploy persisten artefak: `docker-compose.prod.yml` 9 pilar +
   PostgreSQL (volume persisten, healthcheck, restart unless-stopped,
   bind localhost, env wajib tanpa default rahasia, init migrasi

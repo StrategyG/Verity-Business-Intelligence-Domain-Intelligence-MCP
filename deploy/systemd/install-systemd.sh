@@ -22,9 +22,11 @@ install -m 0644 "$SRC/verity-backup.service" "$DEST/"
 install -m 0644 "$SRC/verity-backup.timer" "$DEST/"
 install -m 0644 "$SRC/verity-purge.service" "$DEST/"
 install -m 0644 "$SRC/verity-purge.timer" "$DEST/"
+install -m 0644 "$SRC/verity-watcher.service" "$DEST/"
+install -m 0644 "$SRC/verity-watcher.timer" "$DEST/"
 
 systemctl daemon-reload
 echo "Unit terpasang. Aktifkan manual:"
 echo "  systemctl enable --now verity-stack.target"
-echo "  systemctl enable --now verity-backup.timer verity-purge.timer"
+echo "  systemctl enable --now verity-backup.timer verity-purge.timer verity-watcher.timer"
 echo "Verifikasi: systemctl status 'verity-pillar@*' --no-pager"

@@ -63,6 +63,23 @@ cron yang sama polanya dengan backup. DPA pilot: `docs/DPA-PILOT.md`
 (draf, review hukum sebelum tanda tangan). Purge terjadwal otomatis
 di dalam aplikasi belum ada — cron operator tercatat selama pilot.
 
+## Ingestion watcher (folder masuk per tenant)
+Seller menaruh ekspor Shopee berkala di
+`VERITY_INBOX_DIR/<sha256(tenant_id)>/{orders,settlements,cogs}/`
+(izin 0700; nama file memuat periode `YYYY-MM-DD_YYYY-MM-DD` atau operator
+memberi `--period-start/--period-end`). Watcher polling meng-ingest file
+baru lewat jalur Marketplace yang sama dengan tool MCP (PII pembeli dibuang
+parser, nama file generik, duplikat hash `DUPLICATE_SKIPPED`, dataset baru
+menggantikan lama), file tidak valid/schema drift/symlink dipindah ke
+`quarantine/<report_type>/` + sidecar alasan — periksa quarantine berkala,
+perbaiki file, taruh kembali. Tenant hanya dari konfigurasi operator
+(`--tenant-id` berulang atau `VERITY_WATCHER_TENANTS` koma); folder hash tak
+terkonfigurasi diabaikan. Audit `watcher_audit.jsonl` di root inbox tanpa
+PII/nama file mentah. Jadwalkan `--once` tiap 15 menit (systemd
+`verity-watcher.timer` atau cron contoh); `--watch --interval 300` untuk
+polling menetap. Tanpa pengiriman keluar; unduh otomatis dari Shopee tidak
+ada (akses seller + persetujuan terpisah).
+
 ## Rotasi key
 - Key tenant: buat key baru, tambah ke `VERITY_API_KEYS_JSON`, restart,
   verifikasi initialize 200 key baru, hapus key lama, restart, verifikasi

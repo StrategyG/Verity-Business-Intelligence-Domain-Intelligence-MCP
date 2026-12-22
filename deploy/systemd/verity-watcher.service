@@ -1,0 +1,13 @@
+[Unit]
+Description=Verity ingestion watcher (folder masuk per tenant, sekali jalan)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=verity
+WorkingDirectory=/opt/verity/repo
+EnvironmentFile=/etc/verity/verity.env
+# Env wajib di verity.env: VERITY_INBOX_DIR, VERITY_DATA_DIR,
+# VERITY_WATCHER_TENANTS (daftar tenant dipisah koma). Watcher meng-ingest
+# lewat jalur Marketplace existing; tanpa pengiriman keluar.
+ExecStart=/opt/verity/repo/.venv/bin/python scripts/ingestion_watcher.py --once
