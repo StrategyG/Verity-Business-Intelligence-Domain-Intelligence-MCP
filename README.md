@@ -72,6 +72,12 @@ Marketplace:
   tidak ada fallback demo/dev.
 - Ingest `file_content_base64` + `filename` (`.csv`/`.xlsx`, maks 10 MiB
   terdekode) untuk `orders`/`settlements`/`sku_cogs`, dengan periode tercatat.
+  Alternatif folder masuk: `scripts/ingestion_watcher.py --once` memindai
+  `VERITY_INBOX_DIR/<sha256(tenant)>/{orders,settlements,cogs}/` dan
+  meng-ingest file baru lewat jalur yang sama (duplikat hash dilewati, file
+  tidak valid/symlink ke `quarantine/` + alasan, audit JSONL tanpa PII,
+  lock per tenant, tanpa pengiriman keluar; timer systemd/cron contoh di
+  `deploy/`).
 - Persistensi lokal tenant-scoped di `VERITY_DATA_DIR` (default `.verity_data/`,
   gitignored, izin 0700/0600): baris canonical hasil parse yang sudah terscrub
   PII (bukan file mentah; nomor resi dikosongkan), hash idempotency, dan audit
