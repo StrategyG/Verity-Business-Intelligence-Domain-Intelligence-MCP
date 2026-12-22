@@ -138,3 +138,11 @@ ada (akses seller + persetujuan terpisah).
 - Pilot data nyata wajib `VERITY_STRICT_PII=1` pada server
   Marketplace/Inventory (dataset berkolom PII pembeli ditolak, tidak
   disimpan); lihat `docs/DPA-PILOT.md` Pasal 3.
+
+## Validasi konfigurasi (penjaga human error)
+
+Sebelum pilot/produksi jalankan `python scripts/validate_config.py --pilot`
+(exit non-nol bila error): kredensial tenant, principal approver, strict
+PII, retensi <=90 hari, izin folder data/inbox 0700, dan kesegaran
+backup/purge (peringatan bila >8 hari). `--strict-warnings` untuk gerbang
+ketat. Nilai rahasia tidak pernah dicetak.

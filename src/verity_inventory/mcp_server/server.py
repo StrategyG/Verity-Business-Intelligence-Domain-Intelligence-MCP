@@ -57,6 +57,8 @@ from verity.mcp_server.p0_common import (
     require_tenant,
     resolve_tenant,
     run_pillar_server,
+    partial_narrative_prefix,
+    period_warnings,
     validate_period,
 )
 from verity_inventory.core.decimal_math import pct_ratio, to_decimal
@@ -322,6 +324,10 @@ class InventoryMcpService:
                             + ", ".join(parsed.pii_columns_dropped)
                             if parsed.pii_columns_dropped else None),
             "strict_pii_mode": strict_pii_enabled(self.environ),
+            "period_warnings": period_warnings(
+                len(parsed.rows), [],
+                date.fromisoformat(str(period_start)),
+                date.fromisoformat(str(period_end))),
             "rows": parsed.rows,
             "ingested_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -350,6 +356,7 @@ class InventoryMcpService:
             "rows_quarantined_status": "unknown_parser_does_not_track",
             "schema_warnings": None,
             "schema_warnings_status": "unknown_parser_does_not_track",
+            "period_warnings": record.get("period_warnings", []),
             "idempotency_hash": record["idempotency_hash"],
         }
 
@@ -575,7 +582,7 @@ class InventoryMcpService:
             "evidence_bundle_hash": result.evidence_bundle_hash,
             "executive_metrics_locked": result.executive_metrics_locked,
             "claims_and_variance_csv": result.claims_and_variance_csv,
-            "verified_narrative": verified_narrative,
+            "verified_narrative": partial_narrative_prefix(payload.get("completeness")) + verified_narrative,
             "completeness": payload.get("completeness"),
             "provenance": payload.get("provenance"),
         }

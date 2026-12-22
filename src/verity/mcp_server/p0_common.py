@@ -26,7 +26,7 @@ import os
 import re
 import threading
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from verity.api.auth import ApiKeyAuthenticator, UnauthorizedTenantError
@@ -36,7 +36,17 @@ ALLOWED_EXTENSIONS = (".csv", ".xlsx")
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
-def validate_period(start: str, end: str, label: str = "periode") -> tuple[date, date]:
+MAX_PERIOD_DAYS = 92
+MAX_FUTURE_DAYS = 31
+
+
+def validate_period(start: str, end: str, label: str = "periode",
+                    today: date | None = None) -> tuple[date, date]:
+    """Periode masuk akal: urut, maks 92 hari, tidak jauh di masa depan.
+
+    Penjaga human error seller/operator yang salah ketik tahun/periode;
+    audit bulanan sah tidak terpengaruh.
+    """
     try:
         start_d = date.fromisoformat(str(start))
         end_d = date.fromisoformat(str(end))
@@ -44,7 +54,43 @@ def validate_period(start: str, end: str, label: str = "periode") -> tuple[date,
         raise ValueError(f"ERR_VALIDATION_FAILED: {label} harus tanggal ISO YYYY-MM-DD.") from exc
     if start_d > end_d:
         raise ValueError(f"ERR_VALIDATION_FAILED: {label} mulai ({start}) sesudah selesai ({end}).")
+    if (end_d - start_d).days + 1 > MAX_PERIOD_DAYS:
+        raise ValueError(
+            f"ERR_VALIDATION_FAILED: {label} {start}..{end} lebih dari "
+            f"{MAX_PERIOD_DAYS} hari; audit per bulan/kuartal, periksa salah ketik tahun.")
+    limit = (today or date.today()) + timedelta(days=MAX_FUTURE_DAYS)
+    if end_d > limit:
+        raise ValueError(
+            f"ERR_VALIDATION_FAILED: {label} selesai ({end}) jauh di masa depan; "
+            "periksa salah ketik tahun/periode.")
     return start_d, end_d
+
+
+def period_warnings(rows_parsed: int, row_dates, start: date, end: date) -> list[str]:
+    """Peringatan ingest yang tidak menolak: kosong / semua di luar periode."""
+    warnings = []
+    if not rows_parsed:
+        warnings.append("dataset kosong (0 baris): periksa file/periode yang dikirim")
+    dates = [d for d in row_dates if d is not None]
+    if dates and all(d < start or d > end for d in dates):
+        warnings.append(
+            "semua baris bertanggal di luar periode ingest; "
+            "kemungkinan file atau periode salah")
+    return warnings
+
+
+def partial_narrative_prefix(completeness: dict | None) -> str:
+    """Label PARTIAL/EMPTY di awal narrative agar tidak disalahartikan bersih."""
+    if not isinstance(completeness, dict):
+        return ""
+    status = str(completeness.get("completeness_status") or "")
+    if status not in ("PARTIAL", "EMPTY"):
+        return ""
+    missing = (completeness.get("missing_datasets")
+               or completeness.get("missing_pillars") or [])
+    detail = f" yang hilang: {', '.join(str(m) for m in missing)}." if missing else ""
+    return (f"[{status} — data belum lengkap,{detail} "
+            "Angka berikut bukan bukti bersih/nihil.] ")
 
 
 def decode_upload_base64(file_content_base64: str, filename: str) -> bytes:

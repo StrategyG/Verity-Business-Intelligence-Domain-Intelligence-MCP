@@ -44,6 +44,9 @@ from verity.mcp_server.p0_common import (
     ProductionGuard,
     ProductionMiddleware,
     VERITY_VERSION,
+    partial_narrative_prefix,
+    period_warnings,
+    validate_period,
 )
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -59,15 +62,7 @@ PROFIT_DEFINITION = {
 }
 
 
-def _validate_period(start: str, end: str, label: str = "periode") -> tuple[date, date]:
-    try:
-        start_d = date.fromisoformat(str(start))
-        end_d = date.fromisoformat(str(end))
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"ERR_VALIDATION_FAILED: {label} harus tanggal ISO YYYY-MM-DD.") from exc
-    if start_d > end_d:
-        raise ValueError(f"ERR_VALIDATION_FAILED: {label} mulai ({start}) sesudah selesai ({end}).")
-    return start_d, end_d
+_validate_period = validate_period
 
 
 def decode_upload_base64(file_content_base64: str, filename: str) -> bytes:
@@ -168,7 +163,13 @@ class VerityMcpService:
             file_bytes, tenant_id, report_type, schema_path, filename=safe_name,
             strict_pii=strict_pii_enabled(self.environ))
         rows = []
+        row_dates = []
         for row in parsed["rows"]:
+            raw_date = str(row.get("created_at") or "")[:10]
+            try:
+                row_dates.append(date.fromisoformat(raw_date))
+            except ValueError:
+                pass
             clean = dict(row)
             if "tracking_number" in clean:
                 clean["tracking_number"] = ""  # minimisasi: resi tidak dibutuhkan audit lokal
@@ -188,6 +189,10 @@ class VerityMcpService:
             "pii_columns_dropped": parsed.get("pii_columns_dropped", []),
             "pii_warning": parsed.get("pii_warning"),
             "strict_pii_mode": parsed.get("strict_pii_mode", False),
+            "period_warnings": period_warnings(
+                parsed["rows_parsed"], row_dates,
+                date.fromisoformat(str(period_start)),
+                date.fromisoformat(str(period_end))),
             "rows": rows,
             "ingested_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -217,6 +222,7 @@ class VerityMcpService:
             "pii_columns_dropped": record.get("pii_columns_dropped", []),
             "pii_warning": record.get("pii_warning"),
             "strict_pii_mode": record.get("strict_pii_mode", False),
+            "period_warnings": record.get("period_warnings", []),
             "idempotency_hash": record["idempotency_hash"],
         }
 
@@ -446,7 +452,7 @@ class VerityMcpService:
             "output_format": output_format,
             "evidence_bundle_hash": rep["evidence_bundle_hash"],
             "executive_metrics_locked": rep["executive_metrics_locked"],
-            "verified_narrative": rep["verified_narrative"],
+            "verified_narrative": partial_narrative_prefix(run.get("completeness")) + rep["verified_narrative"],
             "dispute_claim_csv": rep["dispute_claim_csv"],
             "rule_version": rep.get("rule_version"),
             "completeness": run.get("completeness"),
