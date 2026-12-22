@@ -23,7 +23,7 @@ from verity.api.auth import ApiKeyAuthenticator, UnauthorizedTenantError
 from verity.mcp_server.metering_state import (
     SharedHardCapExceededError, metering_state_from_env,
 )
-from verity.mcp_server.p0_common import FilePillarStore, require_tenant
+from verity.mcp_server.p0_common import FilePillarStore, partial_narrative_prefix, require_tenant
 from verity_gateway.core.guard_and_meter import (
     EvidenceGuardV2,
     HardCapExceededError,
@@ -131,6 +131,9 @@ class ExecutiveGatewayService:
         self._charge_meter(tenant_id)
         state, meta = self._state(tenant_id, period_month)
         pulse = build_executive_pulse(state)
+        pulse["voice_briefing_60s"] = (
+            partial_narrative_prefix(meta["completeness"])
+            + pulse["voice_briefing_60s"])
         pulse["completeness_status"] = meta["completeness"]["completeness_status"]
         pulse["completeness"] = meta["completeness"]
         pulse["provenance"] = meta["provenance"]

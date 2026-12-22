@@ -7,6 +7,13 @@ dinamis); angka komponen historis adalah penanda rilis lama.
 
 ## Belum dirilis
 
+- Penjaga human error: `scripts/validate_config.py` (env wajib, principal
+  approver, strict PII pilot, retensi <=90, izin folder 0700, kesegaran
+  backup/purge >8 hari; tanpa mencetak rahasia); periode ingest/audit
+  ditolak bila terbalik, >92 hari, atau jauh di masa depan, peringatan
+  `period_warnings` dataset kosong/semua baris di luar periode; narrative
+  laporan + briefing Gateway diawali label PARTIAL/EMPTY + yang hilang.
+
 - Final hardening: tool daftar audit run read-only tenant-scoped di enam
   server berlaporan persisten (Marketplace/Finance/Inventory/Compliance/
   Lead Risk/Marketing; metadata tanpa PII, pagination limit 1..100) —

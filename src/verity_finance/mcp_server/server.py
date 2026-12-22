@@ -53,6 +53,8 @@ from verity.mcp_server.p0_common import (
     require_tenant,
     resolve_tenant,
     run_pillar_server,
+    partial_narrative_prefix,
+    period_warnings,
     validate_period,
 )
 from verity_finance.core.decimal_math import ZERO, parse_indonesian_number, round_2dp
@@ -352,6 +354,10 @@ class VerityFinanceMcpService:
             "rows_parsed": parsed["rows_parsed"],
             "detected_sheet": parsed.get("detected_sheet", "CSV"),
             "detected_header_row": parsed.get("detected_header_row", 1),
+            "period_warnings": period_warnings(
+                parsed["rows_parsed"], [],
+                date.fromisoformat(str(period_start)),
+                date.fromisoformat(str(period_end))),
             "rows": rows,
             "ingested_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -376,6 +382,7 @@ class VerityFinanceMcpService:
             "rows_quarantined_status": "unknown_parser_does_not_track",
             "schema_warnings": None,
             "schema_warnings_status": "unknown_parser_does_not_track",
+            "period_warnings": record.get("period_warnings", []),
             "idempotency_hash": record["idempotency_hash"],
         }
 
@@ -545,7 +552,7 @@ class VerityFinanceMcpService:
             "audit_run_id": audit_run_id,
             "evidence_bundle_hash": rec["evidence_bundle_hash"],
             "executive_metrics_locked": locked,
-            "verified_narrative": f"{brand_prefix}{narrative}",
+            "verified_narrative": partial_narrative_prefix(rec.get("completeness")) + f"{brand_prefix}{narrative}",
             "findings_csv": rec["findings_csv"],
             "output_format": output_format,
             "completeness": rec.get("completeness"),
