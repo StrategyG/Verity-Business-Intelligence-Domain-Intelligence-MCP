@@ -44,8 +44,8 @@ from verity.mcp_server.overlay_common import (
     dec, opt_str, overlay_store, req_bool, req_int, req_str, serialize,
 )
 from verity.mcp_server.p0_common import (
-    HardeningConfig, ProductionGuard, VERITY_VERSION, resolve_tenant,
-    run_pillar_server,
+    HardeningConfig, ProductionGuard, VERITY_VERSION, resolve_principal,
+    resolve_tenant, run_pillar_server,
 )
 from verity_dot_os.agents.registry_v2 import registry_counts
 from verity_dot_os.core.security import (
@@ -315,7 +315,7 @@ class DotOSService:
         return self._transact(tenant_id, _fn)
 
     def approve_hitl(self, tenant_id, canonical_incident_key, fencing_token,
-                     actor_id, decision="APPROVED") -> dict:
+                     principal=None, decision="APPROVED") -> dict:
         key = req_str(canonical_incident_key, "canonical_incident_key", 64)
         token_raw = req_str(fencing_token, "fencing_token", 32)
         try:
@@ -324,8 +324,6 @@ class DotOSService:
             raise ValueError(
                 "ERR_VALIDATION_FAILED: fencing_token harus string "
                 "bilangan bulat.") from exc
-        actor = req_str(actor_id, "actor_id", 128)
-        EvidenceGuardV2.assert_zero_pii(actor)
 
         def _fn(state, engine):
             ticket = engine._hitl_tickets.get(key)
@@ -334,7 +332,8 @@ class DotOSService:
                     "ERR_NOT_FOUND: tiket HITL tidak ditemukan untuk "
                     "tenant ini.")
             decided = engine.approve_with_fencing_token(
-                key, token, actor, decision=req_str(decision, "decision", 16))
+                key, token, principal=principal,
+                decision=req_str(decision, "decision", 16))
             return {
                 "canonical_incident_key": key,
                 "hitl_status": decided["status"],
@@ -375,7 +374,7 @@ class DotOSService:
                 "delivery_status": "NOT_SENT_PERSISTENT_ONLY"}
 
     def verify_signature(self, tenant_id, payload_json, timestamp,
-                         signature) -> dict:
+                         signature, nonce=None) -> dict:
         # Payload TIDAK di-strip: tanda tangan atas byte persis.
         if not isinstance(payload_json, str) or not payload_json \
                 or len(payload_json) > 100000:
@@ -385,12 +384,19 @@ class DotOSService:
         payload = payload_json
         ts = req_str(timestamp, "timestamp", 32)
         sig = req_str(signature, "signature", 200)
-        engine = ReverseMCPTriggerEngine(
-            webhook_secret=self._webhook_secret)
-        ok = engine.verify_webhook_signature(
-            payload.encode("utf-8"),
-            {"X-Verity-Timestamp": ts, "X-Verity-Signature": sig})
-        return {"valid": ok, "replay_window_seconds": 300}
+        nonce_value = req_str(nonce, "nonce", 128)
+        # Konsumsi nonce di dalam transaksi state tenant terkunci:
+        # replay bersamaan tepat satu yang lolos, tahan restart.
+        def _fn(state, engine):
+            ok = engine.verify_webhook_signature(
+                payload.encode("utf-8"),
+                {"X-Verity-Timestamp": ts, "X-Verity-Nonce": nonce_value,
+                 "X-Verity-Signature": sig})
+            return {"valid": ok, "replay_window_seconds": 300,
+                    "nonce_consumed": True,
+                    "delivery_status": "NOT_SENT_PERSISTENT_ONLY"}
+
+        return self._transact(tenant_id, _fn)
 
     # --- B2B trust + registry -------------------------------------------------------
     def verify_b2b_trust(self, tenant_id, counterparty_hash, domain_scope,
@@ -496,6 +502,12 @@ def create_server(service: DotOSService, host: str = "127.0.0.1",
         return await guard.run_tool(
             tenant_id, name, lambda: asyncio.to_thread(fn, tenant_id))
 
+    async def _run_principal(ctx, name, fn):
+        principal = await resolve_principal(service.auth, ctx)
+        return await guard.run_tool(
+            principal.tenant_id, name,
+            lambda: asyncio.to_thread(fn, principal))
+
     @mcp.tool()
     async def get_dot_os_capability_map(ctx: Context) -> dict:
         """Peta kemampuan Dot-OS: tool baru server ini vs duplikat zip yang dipetakan ke Gateway/Marketing/Swarm existing."""
@@ -533,11 +545,12 @@ def create_server(service: DotOSService, host: str = "127.0.0.1",
     @mcp.tool()
     async def approve_reverse_mcp_hitl(
             ctx: Context, canonical_incident_key: str, fencing_token: str,
-            actor_id: str, decision: str = "APPROVED") -> dict:
-        """Putuskan tiket HITL Reverse-MCP (APPROVED/REJECTED) dengan fencing_token sekali pakai; token bekas ditolak."""
-        return await _run(ctx, "approve_reverse_mcp_hitl", lambda t:
-            service.approve_hitl(t, canonical_incident_key, fencing_token,
-                                 actor_id, decision))
+            decision: str = "APPROVED") -> dict:
+        """Putuskan tiket HITL Reverse-MCP tepat sekali; identitas dari principal terautentikasi ber-role approver, token bekas ditolak."""
+        return await _run_principal(ctx, "approve_reverse_mcp_hitl", lambda pr:
+            service.approve_hitl(pr.tenant_id, canonical_incident_key,
+                                 fencing_token, principal=pr,
+                                 decision=decision))
 
     @mcp.tool()
     async def list_reverse_mcp_alerts(ctx: Context,
@@ -550,11 +563,11 @@ def create_server(service: DotOSService, host: str = "127.0.0.1",
     @mcp.tool()
     async def verify_reverse_mcp_webhook_signature(
             ctx: Context, payload_json: str, timestamp: str,
-            signature: str) -> dict:
-        """Verifikasi HMAC-SHA256 payload Reverse-MCP + anti-replay 300 detik (signature format v1=<hex>)."""
+            signature: str, nonce: str) -> dict:
+        """Verifikasi HMAC-SHA256 + nonce sekali pakai anti-replay 300 detik (signature v1=<hex>); replay nonce ditolak persisten."""
         return await _run(ctx, "verify_reverse_mcp_webhook_signature",
                           lambda t: service.verify_signature(
-                              t, payload_json, timestamp, signature))
+                              t, payload_json, timestamp, signature, nonce))
 
     @mcp.tool()
     async def verify_b2b_counterparty_trust(

@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import threading
 
 from verity_dot_os.core.security import (
     EvidenceGuardV2,
@@ -92,6 +93,10 @@ class ReverseMCPTriggerEngine:
         self._last_sent_epoch: dict[str, int] = {}
         self._tenant_dispatch_count: dict[str, int] = {}
         self._hitl_tickets: dict[str, dict] = {}
+        # Nonce webhook sekali pakai: nonce -> epoch kedaluwarsa.
+        self._seen_nonces: dict[str, int] = {}
+        self._nonce_lock = threading.Lock()
+        self._hitl_lock = threading.Lock()
 
     @staticmethod
     def build_incident_key(tenant_id: str, trigger_code: str, entity_ref: str) -> str:
@@ -102,10 +107,12 @@ class ReverseMCPTriggerEngine:
     def signing_configured(self) -> bool:
         return self._webhook_secret is not None
 
-    def sign_payload(self, payload_bytes: bytes, timestamp_epoch: int) -> dict[str, str]:
+    def sign_payload(self, payload_bytes: bytes, timestamp_epoch: int,
+                     nonce: str | None = None) -> dict[str, str]:
         if not self._webhook_secret:
             raise ValueError("ERR_CONFIG: VERITY_REVERSE_MCP_WEBHOOK_SECRET belum dikonfigurasi.")
-        signed_msg = f"{timestamp_epoch}.".encode("utf-8") + payload_bytes
+        nonce = nonce or secrets.token_hex(16)
+        signed_msg = f"{timestamp_epoch}.{nonce}.".encode("utf-8") + payload_bytes
         sig = hmac.new(
             self._webhook_secret.encode("utf-8"),
             signed_msg,
@@ -114,6 +121,7 @@ class ReverseMCPTriggerEngine:
         return {
             "Content-Type": "application/json",
             "X-Verity-Timestamp": str(timestamp_epoch),
+            "X-Verity-Nonce": nonce,
             "X-Verity-Signature": f"v1={sig}",
         }
 
@@ -125,9 +133,12 @@ class ReverseMCPTriggerEngine:
     ) -> bool:
         norm = {k.lower(): v for k, v in headers.items()}
         ts_raw = norm.get("x-verity-timestamp")
+        nonce = (norm.get("x-verity-nonce") or "").strip()
         sig_raw = norm.get("x-verity-signature", "")
-        if not ts_raw or not sig_raw.startswith("v1="):
-            raise WebhookSignatureError("ERR_INVALID_WEBHOOK_SIGNATURE: Header tanda tangan tidak lengkap.")
+        if not ts_raw or not nonce or not sig_raw.startswith("v1="):
+            raise WebhookSignatureError("ERR_INVALID_WEBHOOK_SIGNATURE: Header tanda tangan/nonce tidak lengkap.")
+        if len(nonce) > 128:
+            raise WebhookSignatureError("ERR_INVALID_WEBHOOK_SIGNATURE: Nonce terlalu panjang.")
         try:
             ts = int(ts_raw)
         except (TypeError, ValueError) as exc:
@@ -136,9 +147,17 @@ class ReverseMCPTriggerEngine:
         if abs(now - ts) > REPLAY_WINDOW_SECONDS:
             raise WebhookSignatureError("ERR_INVALID_WEBHOOK_SIGNATURE: Timestamp webhook kedaluwarsa (replay guard).")
 
-        expected = self.sign_payload(payload_bytes, ts)["X-Verity-Signature"]
+        expected = self.sign_payload(payload_bytes, ts, nonce=nonce)["X-Verity-Signature"]
         if not hmac.compare_digest(expected, sig_raw):
             raise WebhookSignatureError("ERR_INVALID_WEBHOOK_SIGNATURE: HMAC-SHA256 tidak cocok.")
+        # Konsumsi nonce atomik: replay (termasuk bersamaan) tepat satu lolos.
+        with self._nonce_lock:
+            self._seen_nonces = {
+                n: exp for n, exp in self._seen_nonces.items() if exp > now}
+            if nonce in self._seen_nonces:
+                raise WebhookSignatureError(
+                    "ERR_WEBHOOK_REPLAY: Nonce sudah dipakai; replay ditolak.")
+            self._seen_nonces[nonce] = ts + REPLAY_WINDOW_SECONDS
         return True
 
     def evaluate_and_dispatch(
@@ -255,30 +274,45 @@ class ReverseMCPTriggerEngine:
         self,
         canonical_incident_key: str,
         fencing_token: int,
-        actor_id: str,
+        principal=None,
         decision: str = "APPROVED",
         now_epoch: int | None = None,
     ) -> dict:
-        """Putuskan HITL sekali pakai: token yang sama tidak bisa dipakai
-        lagi sesudah keputusan (APPROVED/REJECTED) tercatat."""
+        """Putuskan HITL sekali pakai oleh principal terautentikasi ber-role approver."""
         if decision not in ("APPROVED", "REJECTED"):
             raise ValueError("ERR_VALIDATION_FAILED: decision harus APPROVED atau REJECTED.")
-        ticket = self._hitl_tickets.get(canonical_incident_key)
-        if not ticket:
-            raise KeyError("ERR_TICKET_NOT_FOUND")
-        if ticket["status"] != "PENDING_APPROVAL" or not hmac.compare_digest(
-                str(ticket["fencing_token"]), str(fencing_token)):
+        principal_id = getattr(principal, "principal_id", None)
+        principal_tenant = getattr(principal, "tenant_id", None)
+        roles = getattr(principal, "roles", None)
+        if not principal_id or not principal_tenant or roles is None:
             raise StaleFencingTokenError(
-                "ERR_STALE_FENCING_TOKEN: Token sudah digunakan, kedaluwarsa, atau tidak cocok."
-            )
-        now = now_epoch if now_epoch is not None else int(datetime.now(timezone.utc).timestamp())
-        ticket["status"] = decision
-        ticket["approved_by"] = actor_id
-        ticket.setdefault("history", []).append({
-            "status": decision, "actor_id": actor_id, "ts_epoch": now,
-            "evidence_hash": ticket.get("evidence_hash", ""),
-        })
-        return dict(ticket)
+                "ERR_PRINCIPAL_REQUIRED: approval mewajibkan principal terautentikasi.")
+        if "approver" not in roles:
+            raise StaleFencingTokenError(
+                "ERR_APPROVER_ROLE_REQUIRED: principal tanpa role approver ditolak.")
+        with self._hitl_lock:
+            ticket = self._hitl_tickets.get(canonical_incident_key)
+            if not ticket:
+                raise KeyError("ERR_TICKET_NOT_FOUND")
+            if ticket.get("tenant_id") != principal_tenant:
+                raise StaleFencingTokenError(
+                    "ERR_TENANT_MISMATCH: principal tenant lain tidak boleh memutuskan tiket ini.")
+            if ticket["status"] != "PENDING_APPROVAL" or not hmac.compare_digest(
+                    str(ticket["fencing_token"]), str(fencing_token)):
+                raise StaleFencingTokenError(
+                    "ERR_STALE_FENCING_TOKEN: Token sudah digunakan, kedaluwarsa, atau tidak cocok."
+                )
+            now = now_epoch if now_epoch is not None else int(datetime.now(timezone.utc).timestamp())
+            ticket["status"] = decision
+            ticket["approved_by"] = principal_id
+            ticket.setdefault("history", []).append({
+                "status": decision, "actor_id": principal_id,
+                "principal_id": principal_id, "tenant_id": principal_tenant,
+                "decision": decision, "ts_epoch": now,
+                "timestamp_utc": datetime.fromtimestamp(now, timezone.utc).isoformat(),
+                "evidence_hash": ticket.get("evidence_hash", ""),
+            })
+            return dict(ticket)
 
     # --- persistensi state (server menyimpan ke store tenant-scoped) -----
     def export_state(self) -> dict:
@@ -286,6 +320,7 @@ class ReverseMCPTriggerEngine:
             "last_sent_epoch": dict(self._last_sent_epoch),
             "tenant_dispatch_count": dict(self._tenant_dispatch_count),
             "hitl_tickets": json.loads(json.dumps(self._hitl_tickets)),
+            "seen_nonces": dict(self._seen_nonces),
         }
 
     def import_state(self, state: dict) -> None:
@@ -296,3 +331,5 @@ class ReverseMCPTriggerEngine:
             str(k): int(v)
             for k, v in (state.get("tenant_dispatch_count") or {}).items()}
         self._hitl_tickets = dict(state.get("hitl_tickets") or {})
+        self._seen_nonces = {
+            str(k): int(v) for k, v in (state.get("seen_nonces") or {}).items()}

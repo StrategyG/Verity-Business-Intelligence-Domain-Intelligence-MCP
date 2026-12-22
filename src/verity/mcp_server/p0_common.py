@@ -238,6 +238,31 @@ async def resolve_tenant(authenticator: ApiKeyAuthenticator, ctx, environ=None) 
     return tenant_id
 
 
+async def resolve_principal(authenticator: ApiKeyAuthenticator, ctx, environ=None):
+    """Principal terautentikasi (tenant+principal+role) dari header/stdio.
+
+    Identitas approval hanya dari sini, tidak pernah dari argumen tool.
+    """
+    env = os.environ if environ is None else environ
+    request = None
+    try:
+        request = ctx.request_context.request
+    except Exception:
+        request = None
+    if request is not None:
+        return await authenticator.authenticate_principal_headers_async(request.headers)
+    stdio_key = env.get("VERITY_STDIO_API_KEY")
+    if not stdio_key:
+        raise UnauthorizedTenantError(
+            "ERR_TENANT_UNAUTHORIZED: transport stdio mewajibkan env VERITY_STDIO_API_KEY."
+        )
+    principal = await authenticator.authenticate_principal_async(stdio_key)
+    expected = env.get("VERITY_STDIO_TENANT_ID")
+    if expected and expected != principal.tenant_id:
+        raise UnauthorizedTenantError("ERR_TENANT_UNAUTHORIZED: VERITY_STDIO_TENANT_ID tidak cocok dengan key.")
+    return principal
+
+
 class HeaderAuthMiddleware:
     """Tolak HTTP tanpa header auth valid sebelum masuk MCP (termasuk initialize/tools/list)."""
 

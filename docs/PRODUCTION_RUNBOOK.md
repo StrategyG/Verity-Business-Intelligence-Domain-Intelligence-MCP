@@ -27,11 +27,11 @@ pengembangan — daemon tidak jalan; entrypoint/compose YAML/wheel terbukti).
    auth 401, dengan auth 200, tools/list sesuai (4/4/4/3/3/3/3/17/9).
    Otomatis: `python scripts/pilot_readiness_check.py` (port uji terisolasi).
 
-## Migrasi PostgreSQL 0001–0013
+## Migrasi PostgreSQL 0001–0014
 Terapkan berurutan: `for f in alembic/versions/0*.sql; do psql
 -v ON_ERROR_STOP=1 -f "$f"; done` (idempoten; RLS FORCE + policy tenant).
 Tenant jalur PostgreSQL harus UUID terdaftar. Bukti drill 22 Des 2026:
-0001–0013 bersih di PostgreSQL 16, 60 tabel.
+0001–0014 bersih di PostgreSQL 16, 62 tabel.
 
 ## Backup / restore
 - Backup: `scripts/backup_postgres.sh` (compose) atau jalur langsung

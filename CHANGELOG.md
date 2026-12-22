@@ -7,6 +7,15 @@ dinamis); angka komponen historis adalah penanda rilis lama.
 
 ## Belum dirilis
 
+- Keamanan HITL + anti-replay: approval hanya principal terautentikasi
+  ber-role `approver` dari pemetaan kredensial operator
+  (`VERITY_PRINCIPALS_JSON` / `VERITY_PRINCIPAL_ID`+`VERITY_PRINCIPAL_ROLES`),
+  bukan string bebas argumen tool; transisi PENDING_APPROVAL tepat sekali
+  di bawah lock (reuse fencing token + race paralel ditolak); webhook
+  HMAC kini nonce sekali pakai persisten tenant-scoped (replay ditolak,
+  jendela 300 detik tetap); migrasi 0014 nonce unik + audit keputusan
+  append-only RLS; Reverse-MCP tetap tanpa pengiriman keluar.
+
 - Data governance DPA + retensi sebagai kontrol sistem: `docs/DPA-PILOT.md`
   (draf UU PDP, subprosesor ChatGPT/tunnel dinyatakan jujur), mesin purge
   tenant-scoped idempotent + dry-run (`verity.mcp_server.retention`,

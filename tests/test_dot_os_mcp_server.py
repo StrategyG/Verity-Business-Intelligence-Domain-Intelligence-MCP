@@ -19,7 +19,10 @@ import urllib.request
 from pathlib import Path
 
 from verity import __version__ as VERITY_VERSION
-from verity.api.auth import ApiKeyAuthenticator
+from verity.api.auth import ApiKeyAuthenticator, AuthenticatedPrincipal
+
+def _principal(tenant):
+    return AuthenticatedPrincipal(tenant, "pemilik", frozenset({"approver"}))
 from verity_dot_os.mcp_server.server import (
     DotOSService, build_default_service, create_server,
 )
@@ -154,17 +157,17 @@ class TestDotOSService(unittest.TestCase):
             self.assertEqual(svc.list_alerts(TENANT_B)["total"], 0)
             with self.assertRaises(ValueError):
                 svc.approve_hitl(TENANT_B, r["canonical_incident_key"],
-                                 r["fencing_token"], "pemilik-b")
+                                 r["fencing_token"], principal=_principal(TENANT_B))
             # restart service: tiket tetap ada, approve sekali saja
             svc2 = _svc(tmp)
             self.assertEqual(
                 svc2.list_alerts(TENANT_A, status="PENDING_APPROVAL")["total"], 1)
             done = svc2.approve_hitl(TENANT_A, r["canonical_incident_key"],
-                                     r["fencing_token"], "pemilik-a")
+                                     r["fencing_token"], principal=_principal(TENANT_A))
             self.assertEqual(done["hitl_status"], "APPROVED")
             with self.assertRaises(StaleFencingTokenError):
                 svc2.approve_hitl(TENANT_A, r["canonical_incident_key"],
-                                  r["fencing_token"], "pemilik-a")
+                                  r["fencing_token"], principal=_principal(TENANT_A))
             self.assertEqual(
                 svc2.list_alerts(TENANT_A, status="PENDING_APPROVAL")["total"], 0)
 
@@ -179,16 +182,17 @@ class TestDotOSService(unittest.TestCase):
             headers = r["signature_headers"]
             ok = svc.verify_signature(
                 TENANT_A, payload, headers["X-Verity-Timestamp"],
-                headers["X-Verity-Signature"])
+                headers["X-Verity-Signature"], headers["X-Verity-Nonce"])
             self.assertTrue(ok["valid"])
             with self.assertRaises(WebhookSignatureError):  # tamper
                 svc.verify_signature(
                     TENANT_A, payload + " ", headers["X-Verity-Timestamp"],
-                    headers["X-Verity-Signature"])
+                    headers["X-Verity-Signature"], headers["X-Verity-Nonce"])
             stale_ts = str(int(headers["X-Verity-Timestamp"]) - 10000)
             with self.assertRaises(WebhookSignatureError):  # replay window
                 svc.verify_signature(
-                    TENANT_A, payload, stale_ts, headers["X-Verity-Signature"])
+                    TENANT_A, payload, stale_ts, headers["X-Verity-Signature"],
+                    headers["X-Verity-Nonce"])
 
     def test_secret_arg_dan_pii_ditolak(self):
         with tempfile.TemporaryDirectory() as tmp:

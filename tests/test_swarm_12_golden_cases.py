@@ -3,6 +3,7 @@ from decimal import Decimal
 from pathlib import Path
 import unittest
 
+from verity.api.auth import AuthenticatedPrincipal
 from verity_swarm.domain.orchestrator import (
     AGENT_PORTFOLIO_V2,
     SwarmOrchestrator,
@@ -91,8 +92,8 @@ class TestSwarm12GoldenCases(unittest.TestCase):
     def test_stc11_hitl_fencing_token_blocks_stale_dispatch(self) -> None:
         t1 = self.orch.enqueue_hitl_action("ten_1", "IDEMP-2", "Dispute-Claim-Recovery", "SUBMIT_CLAIM", Decimal("1000000"))
         with self.assertRaises(SwarmSecurityError):
-            self.orch.approve_and_dispatch_hitl("ten_1", "IDEMP-2", "wrong-token", "CFO")
-        done = self.orch.approve_and_dispatch_hitl("ten_1", "IDEMP-2", t1["fencing_token"], "CFO")
+            self.orch.approve_and_dispatch_hitl("ten_1", "IDEMP-2", "wrong-token", principal=AuthenticatedPrincipal("ten_1", "cfo", frozenset({"approver"})))
+        done = self.orch.approve_and_dispatch_hitl("ten_1", "IDEMP-2", t1["fencing_token"], principal=AuthenticatedPrincipal("ten_1", "cfo", frozenset({"approver"})))
         self.assertEqual(done["status"], "DISPATCHED")
 
     def test_stc12_sql_migration_0008_enforces_rls_on_hitl_queue(self) -> None:

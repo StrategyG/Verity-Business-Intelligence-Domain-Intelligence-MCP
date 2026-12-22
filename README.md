@@ -35,12 +35,22 @@ python3 scripts/check_zero_float.py
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
+## Identitas approver HITL
+
+Approval HITL (Swarm + Reverse-MCP) hanya oleh principal terautentikasi
+ber-role `approver`. Operator memetakan key ke principal lewat
+`VERITY_PRINCIPALS_JSON` (`{"<tenant_id>":[{"api_key":"...","principal_id":"...","roles":["approver"]}]}`)
+atau pasangan tunggal `VERITY_PRINCIPAL_ID` + `VERITY_PRINCIPAL_ROLES=approver`
+bersama `VERITY_TENANT_ID`+`VERITY_API_KEY`. Key tenant lama tanpa pemetaan
+principal tidak punya role sehingga approval ditolak. Webhook Reverse-MCP
+memakai nonce sekali pakai; replay ditolak persisten.
+
 ## CI Five-Gate
 Workflow `.github/workflows/ci.yml` menjalankan lima gate, actions dipin
 SHA 40 karakter, `persist-credentials: false`, permissions `contents: read`:
 - **G1 Static**: zero-float (28+21 berkas) + secret scan pola umum.
 - **G2 Unit**: pytest + unittest, Python 3.11/3.12.
-- **G3 PostgreSQL 16**: `scripts/ci_migration_check.py` migrasi 0001–0013
+- **G3 PostgreSQL 16**: `scripts/ci_migration_check.py` migrasi 0001–0014
   berurutan + verifikasi RLS FORCE, lalu suite penetrasi RLS live.
 - **G4 Matriks MCP**: `scripts/ci_mcp_matrix_check.py` 9 server
   healthz/auth 401-200/tools-list 4/4/4/3/3/3/3/17/9.

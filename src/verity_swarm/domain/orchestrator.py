@@ -1,6 +1,7 @@
 """Structured Message Envelope verity.agent.v1, 14-Agent Registry (44 Unique Tools), DAG & HITL Dispatcher."""
 from __future__ import annotations
 
+import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -115,6 +116,7 @@ class SwarmOrchestrator:
     def __init__(self) -> None:
         self._hitl_queue: dict[str, dict[str, Any]] = {}
         self._audit_log: list[dict[str, Any]] = []
+        self._hitl_lock = threading.Lock()
 
     def validate_tool_access(self, agent_name: str, tool_name: str) -> bool:
         spec = AGENTS_BY_NAME.get(agent_name)
@@ -192,18 +194,51 @@ class SwarmOrchestrator:
         tenant_id: str,
         idempotency_key: str,
         fencing_token: str,
-        approver: str,
+        principal=None,
+        decision: str = "APPROVED",
     ) -> dict[str, Any]:
+        """Putuskan HITL tepat sekali oleh principal terautentikasi ber-role approver.
+
+        ``principal`` wajib objek identitas dari autentikasi (tenant_id,
+        principal_id, roles); string bebas ditolak. Transisi hanya dari
+        PENDING_APPROVAL, di bawah lock, sehingga reuse fencing token dan
+        dua approval paralel hanya satu yang berhasil.
+        """
+        if decision not in ("APPROVED", "REJECTED"):
+            raise SwarmSecurityError("ERR_VALIDATION_FAILED: decision harus APPROVED atau REJECTED.")
+        principal_id = getattr(principal, "principal_id", None)
+        principal_tenant = getattr(principal, "tenant_id", None)
+        roles = getattr(principal, "roles", None)
+        if not principal_id or not principal_tenant or roles is None:
+            raise SwarmSecurityError(
+                "ERR_PRINCIPAL_REQUIRED: approval mewajibkan principal terautentikasi.")
+        if principal_tenant != tenant_id:
+            raise SwarmSecurityError(
+                "ERR_TENANT_MISMATCH: principal tenant lain tidak boleh memutuskan tiket ini.")
+        if "approver" not in roles:
+            raise SwarmSecurityError(
+                "ERR_APPROVER_ROLE_REQUIRED: principal tanpa role approver ditolak.")
         scoped_key = f"{tenant_id}:{idempotency_key}"
-        entry = self._hitl_queue.get(scoped_key)
-        if entry is None:
-            raise SwarmSecurityError("HITL ticket not found for tenant.")
-        if entry["fencing_token"] != fencing_token:
-            raise SwarmSecurityError("ERR_STALE_FENCING_TOKEN: Fencing token mismatch.")
-        entry["status"] = "DISPATCHED"
-        entry["approved_by"] = approver
-        self._audit_log.append({"event": "HITL_DISPATCHED", "key": scoped_key, "approver": approver})
-        return dict(entry)
+        with self._hitl_lock:
+            entry = self._hitl_queue.get(scoped_key)
+            if entry is None or entry.get("tenant_id") != tenant_id:
+                raise SwarmSecurityError("HITL ticket not found for tenant.")
+            if entry.get("status") != "PENDING_APPROVAL":
+                raise SwarmSecurityError(
+                    "ERR_STALE_FENCING_TOKEN: tiket sudah diputuskan; token tidak bisa dipakai ulang.")
+            if entry["fencing_token"] != fencing_token:
+                raise SwarmSecurityError("ERR_STALE_FENCING_TOKEN: Fencing token mismatch.")
+            now = datetime.now(timezone.utc).isoformat()
+            entry["status"] = "DISPATCHED" if decision == "APPROVED" else "REJECTED"
+            entry["approved_by"] = principal_id
+            entry["decision"] = decision
+            entry["decided_at"] = now
+            self._audit_log.append({
+                "event": "HITL_DISPATCHED" if decision == "APPROVED" else "HITL_REJECTED",
+                "key": scoped_key, "tenant_id": tenant_id,
+                "principal_id": principal_id, "decision": decision,
+                "timestamp_utc": now})
+            return dict(entry)
 
     @property
     def immutable_audit_log(self) -> tuple[dict[str, Any], ...]:
