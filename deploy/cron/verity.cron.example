@@ -1,0 +1,6 @@
+# Contoh cron Verity — pasang manual (crontab -e) sesudah membaca runbook.
+# Backup harian 02:15, rotasi retensi plafon 90 hari di skrip.
+15 2 * * * cd /opt/verity/repo && DATABASE_URL=postgresql://verity_admin:ISI_DARI_ENV_AMAN@127.0.0.1:5432/verity_bi RETENTION_DAYS=90 scripts/backup_postgres.sh >> /var/log/verity-backup.log 2>&1
+# Purge dry-run mingguan Senin 03:15 (laporan saja; purge nyata manual
+# --confirm PURGE sesudah operator membaca dry-run).
+15 3 * * 1 cd /opt/verity/repo && .venv/bin/python scripts/retention_purge.py --all-tenants >> /var/log/verity-purge.log 2>&1

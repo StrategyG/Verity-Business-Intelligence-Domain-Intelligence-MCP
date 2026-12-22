@@ -1,0 +1,6 @@
+[Unit]
+Description=Verity stack 9 pilar MCP + poller
+Wants=verity-pillar@marketplace.service verity-pillar@finance.service verity-pillar@inventory.service verity-pillar@gateway.service verity-pillar@compliance.service verity-pillar@lead_risk.service verity-pillar@marketing.service verity-pillar@swarm.service verity-pillar@dot_os.service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,20 @@
+# Contoh reverse proxy TLS Verity — TIDAK aktif sampai operator memasang
+# domain sendiri dan menjalankan Caddy. Ganti verity.example.com.
+# Hanya pilar yang memang perlu diakses luar yang diekspos; sisanya tetap
+# localhost/tunnel. Auth MCP (Bearer) tetap wajib di server Verity.
+verity.example.com {
+	encode gzip
+	# Marketplace MCP
+	handle /marketplace/* {
+		uri strip_prefix /marketplace
+		reverse_proxy 127.0.0.1:8000
+	}
+	# Gateway MCP (read-only briefing)
+	handle /gateway/* {
+		uri strip_prefix /gateway
+		reverse_proxy 127.0.0.1:8030
+	}
+	handle {
+		respond "Verity MCP" 404
+	}
+}

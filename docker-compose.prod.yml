@@ -1,0 +1,330 @@
+# Verity MCP — compose PRODUKSI persisten: 9 pilar + PostgreSQL.
+# Pemakaian: salin .env.example ke .env, isi SEMUA env wajib, lalu
+#   docker compose -f docker-compose.prod.yml up -d --build
+# Env wajib TANPA default rahasia (compose gagal jelas bila kosong):
+#   VERITY_API_KEYS_JSON, VERITY_PRINCIPALS_JSON, POSTGRES_PASSWORD,
+#   VERITY_REVERSE_MCP_WEBHOOK_SECRET (>=16 karakter, APP_ENV=production)
+# Port host bind 127.0.0.1 saja. Ekspos keluar HANYA lewat reverse proxy
+# TLS (deploy/proxy/) atau Secure MCP Tunnel. Jangan ubah bind ke 0.0.0.0
+# tanpa TLS + auth di depannya.
+name: verity-prod
+
+x-mcp-common: &mcp-common
+  build: .
+  restart: unless-stopped
+  environment:
+    APP_ENV: production
+    VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+    VERITY_PRINCIPALS_JSON: ${VERITY_PRINCIPALS_JSON:?wajib diisi operator}
+    VERITY_DATA_DIR: /data
+    DATABASE_URL: postgresql+psycopg://verity_app_user:${VERITY_APP_DB_PASSWORD:?wajib diisi operator}@postgres:5432/verity_bi
+    VERITY_GUARD_STATE_BACKEND: postgres
+    VERITY_METERING_STATE_BACKEND: postgres
+    VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+    VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+  depends_on:
+    postgres:
+      condition: service_healthy
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: verity_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: verity_bi
+      POSTGRES_USER: verity_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?wajib diisi operator}
+      VERITY_APP_DB_PASSWORD: ${VERITY_APP_DB_PASSWORD:?wajib diisi operator}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - backup_data:/backups
+      - ./alembic/versions/0001_initial_schema_and_rls.sql:/docker-entrypoint-initdb.d/01_0001_initial_schema_and_rls.sql:ro
+      - ./alembic/versions/0002_seed_dev_tenant_and_rules.sql:/docker-entrypoint-initdb.d/02_0002_seed_dev_tenant_and_rules.sql:ro
+      - ./alembic/versions/0003_finance_mcp_schema_and_rls.sql:/docker-entrypoint-initdb.d/03_0003_finance_mcp_schema_and_rls.sql:ro
+      - ./alembic/versions/0004_inventory_mcp_schema_and_rls.sql:/docker-entrypoint-initdb.d/04_0004_inventory_mcp_schema_and_rls.sql:ro
+      - ./alembic/versions/0005_executive_gateway_views_and_rls.sql:/docker-entrypoint-initdb.d/05_0005_executive_gateway_views_and_rls.sql:ro
+      - ./alembic/versions/0006_compliance_mcp_schema_and_rls.sql:/docker-entrypoint-initdb.d/06_0006_compliance_mcp_schema_and_rls.sql:ro
+      - ./alembic/versions/0007_lead_risk_mcp_schema_and_rls.sql:/docker-entrypoint-initdb.d/07_0007_lead_risk_mcp_schema_and_rls.sql:ro
+      - ./alembic/versions/0008_swarm_orchestration_hub_and_rls.sql:/docker-entrypoint-initdb.d/08_0008_swarm_orchestration_hub_and_rls.sql:ro
+      - ./alembic/versions/0009_v2_self_healing_mcp6_and_rls.sql:/docker-entrypoint-initdb.d/09_0009_v2_self_healing_mcp6_and_rls.sql:ro
+      - ./alembic/versions/0010_overlay_reports_and_shared_guard_state.sql:/docker-entrypoint-initdb.d/10_0010_overlay_reports_and_shared_guard_state.sql:ro
+      - ./alembic/versions/0011_metering_shared_and_normalized_overlay.sql:/docker-entrypoint-initdb.d/11_0011_metering_shared_and_normalized_overlay.sql:ro
+      - ./alembic/versions/0012_verity_dot_os_layer_and_rls.sql:/docker-entrypoint-initdb.d/12_0012_verity_dot_os_layer_and_rls.sql:ro
+      - ./alembic/versions/0013_reverse_mcp_triggers_and_logs.sql:/docker-entrypoint-initdb.d/13_0013_reverse_mcp_triggers_and_logs.sql:ro
+      - ./alembic/versions/0014_hitl_identity_and_replay_guard.sql:/docker-entrypoint-initdb.d/14_0014_hitl_identity_and_replay_guard.sql:ro
+      - ./alembic/versions/0015_postgres_retention_purge.sql:/docker-entrypoint-initdb.d/15_0015_postgres_retention_purge.sql:ro
+      - ./deploy/postgres-init/16_rotate_app_password.sh:/docker-entrypoint-initdb.d/16_rotate_app_password.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U verity_admin -d verity_bi"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  marketplace:
+    <<: *mcp-common
+    container_name: verity_marketplace_mcp
+    environment:
+      APP_ENV: production
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_PRINCIPALS_JSON: ${VERITY_PRINCIPALS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      DATABASE_URL: postgresql+psycopg://verity_app_user:${VERITY_APP_DB_PASSWORD:?wajib diisi operator}@postgres:5432/verity_bi
+      VERITY_GUARD_STATE_BACKEND: postgres
+      VERITY_METERING_STATE_BACKEND: postgres
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: marketplace
+      VERITY_MCP_PORT: "8000"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - marketplace_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  finance:
+    <<: *mcp-common
+    container_name: verity_finance_mcp
+    environment:
+      APP_ENV: production
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_PRINCIPALS_JSON: ${VERITY_PRINCIPALS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      DATABASE_URL: postgresql+psycopg://verity_app_user:${VERITY_APP_DB_PASSWORD:?wajib diisi operator}@postgres:5432/verity_bi
+      VERITY_GUARD_STATE_BACKEND: postgres
+      VERITY_METERING_STATE_BACKEND: postgres
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: finance
+      VERITY_MCP_PORT: "8010"
+    ports:
+      - "127.0.0.1:8010:8010"
+    volumes:
+      - finance_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  inventory:
+    <<: *mcp-common
+    container_name: verity_inventory_mcp
+    environment:
+      APP_ENV: production
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_PRINCIPALS_JSON: ${VERITY_PRINCIPALS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      DATABASE_URL: postgresql+psycopg://verity_app_user:${VERITY_APP_DB_PASSWORD:?wajib diisi operator}@postgres:5432/verity_bi
+      VERITY_GUARD_STATE_BACKEND: postgres
+      VERITY_METERING_STATE_BACKEND: postgres
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: inventory
+      VERITY_MCP_PORT: "8020"
+    ports:
+      - "127.0.0.1:8020:8020"
+    volumes:
+      - inventory_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  gateway:
+    <<: *mcp-common
+    container_name: verity_gateway_mcp
+    environment:
+      APP_ENV: production
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_PRINCIPALS_JSON: ${VERITY_PRINCIPALS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      DATABASE_URL: postgresql+psycopg://verity_app_user:${VERITY_APP_DB_PASSWORD:?wajib diisi operator}@postgres:5432/verity_bi
+      VERITY_GUARD_STATE_BACKEND: postgres
+      VERITY_METERING_STATE_BACKEND: postgres
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: gateway
+      VERITY_MCP_PORT: "8030"
+      VERITY_FINANCE_DATA_DIR: /pillar-finance
+      VERITY_INVENTORY_DATA_DIR: /pillar-inventory
+      VERITY_GATEWAY_DATA_DIR: /gateway-data
+    ports:
+      - "127.0.0.1:8030:8030"
+    volumes:
+      - marketplace_data:/data:ro
+      - finance_data:/pillar-finance:ro
+      - inventory_data:/pillar-inventory:ro
+      - gateway_data:/gateway-data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8030/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  compliance:
+    <<: *mcp-common
+    container_name: verity_compliance_mcp
+    environment:
+      APP_ENV: production
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_PRINCIPALS_JSON: ${VERITY_PRINCIPALS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      DATABASE_URL: postgresql+psycopg://verity_app_user:${VERITY_APP_DB_PASSWORD:?wajib diisi operator}@postgres:5432/verity_bi
+      VERITY_GUARD_STATE_BACKEND: postgres
+      VERITY_METERING_STATE_BACKEND: postgres
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: compliance
+      VERITY_MCP_PORT: "8040"
+    ports:
+      - "127.0.0.1:8040:8040"
+    volumes:
+      - compliance_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8040/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  lead_risk:
+    <<: *mcp-common
+    container_name: verity_lead_risk_mcp
+    environment:
+      APP_ENV: production
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_PRINCIPALS_JSON: ${VERITY_PRINCIPALS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      DATABASE_URL: postgresql+psycopg://verity_app_user:${VERITY_APP_DB_PASSWORD:?wajib diisi operator}@postgres:5432/verity_bi
+      VERITY_GUARD_STATE_BACKEND: postgres
+      VERITY_METERING_STATE_BACKEND: postgres
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: lead_risk
+      VERITY_MCP_PORT: "8050"
+    ports:
+      - "127.0.0.1:8050:8050"
+    volumes:
+      - lead_risk_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8050/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  marketing:
+    <<: *mcp-common
+    container_name: verity_marketing_mcp
+    environment:
+      APP_ENV: production
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_PRINCIPALS_JSON: ${VERITY_PRINCIPALS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      DATABASE_URL: postgresql+psycopg://verity_app_user:${VERITY_APP_DB_PASSWORD:?wajib diisi operator}@postgres:5432/verity_bi
+      VERITY_GUARD_STATE_BACKEND: postgres
+      VERITY_METERING_STATE_BACKEND: postgres
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: marketing
+      VERITY_MCP_PORT: "8060"
+    ports:
+      - "127.0.0.1:8060:8060"
+    volumes:
+      - marketing_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8060/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  swarm:
+    <<: *mcp-common
+    container_name: verity_swarm_mcp
+    environment:
+      APP_ENV: production
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_PRINCIPALS_JSON: ${VERITY_PRINCIPALS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      DATABASE_URL: postgresql+psycopg://verity_app_user:${VERITY_APP_DB_PASSWORD:?wajib diisi operator}@postgres:5432/verity_bi
+      VERITY_GUARD_STATE_BACKEND: postgres
+      VERITY_METERING_STATE_BACKEND: postgres
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: swarm
+      VERITY_MCP_PORT: "8070"
+    ports:
+      - "127.0.0.1:8070:8070"
+    volumes:
+      - swarm_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8070/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  dot_os:
+    <<: *mcp-common
+    container_name: verity_dot_os_mcp
+    environment:
+      APP_ENV: production
+      VERITY_API_KEYS_JSON: ${VERITY_API_KEYS_JSON:?wajib diisi operator}
+      VERITY_PRINCIPALS_JSON: ${VERITY_PRINCIPALS_JSON:?wajib diisi operator}
+      VERITY_DATA_DIR: /data
+      DATABASE_URL: postgresql+psycopg://verity_app_user:${VERITY_APP_DB_PASSWORD:?wajib diisi operator}@postgres:5432/verity_bi
+      VERITY_GUARD_STATE_BACKEND: postgres
+      VERITY_METERING_STATE_BACKEND: postgres
+      VERITY_RATE_LIMIT_PER_MINUTE: ${VERITY_RATE_LIMIT_PER_MINUTE:-120}
+      VERITY_MAX_CONCURRENT_HEAVY_TOOLS: ${VERITY_MAX_CONCURRENT_HEAVY_TOOLS:-2}
+      VERITY_PILLAR: dot_os
+      VERITY_MCP_PORT: "8080"
+      VERITY_DOT_OS_MCP_PORT: "8080"
+      VERITY_REVERSE_MCP_WEBHOOK_SECRET: ${VERITY_REVERSE_MCP_WEBHOOK_SECRET:?wajib diisi operator}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - dot_os_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  pgdata:
+  backup_data:
+  marketplace_data:
+  finance_data:
+  inventory_data:
+  compliance_data:
+  lead_risk_data:
+  marketing_data:
+  swarm_data:
+  dot_os_data:
+  gateway_data:
