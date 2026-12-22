@@ -7,6 +7,16 @@ dinamis); angka komponen historis adalah penanda rilis lama.
 
 ## Belum dirilis
 
+- Deploy persisten artefak: `docker-compose.prod.yml` 9 pilar +
+  PostgreSQL (volume persisten, healthcheck, restart unless-stopped,
+  bind localhost, env wajib tanpa default rahasia, init migrasi
+  0001–0015 + rotasi password role aplikasi), unit systemd stack
+  non-Docker + timer backup/purge dry-run (`deploy/systemd/`, install
+  manual), contoh proxy TLS Caddy/Nginx tidak aktif, cron contoh,
+  runbook `docs/DEPLOY-PERSISTEN.md` jalur gratis jujur + checklist
+  go-live. Belum ada deploy produksi berjalan; target mesin/domain
+  keputusan operator.
+
 - Purge PostgreSQL + backup lifecycle: migrasi 0015 fungsi
   `verity_retention_purge` SECURITY DEFINER tenant-scoped (plafon 90
   hari di database, app user tanpa EXECUTE, dry-run per tabel,

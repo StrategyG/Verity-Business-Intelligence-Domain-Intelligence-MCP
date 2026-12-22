@@ -287,6 +287,12 @@ memakai jalur PostgreSQL. REST API lama (bukan MCP) tetap didukung eksplisit
 lewat profile terpisah: `docker compose --profile rest up api`
 (atau `VERITY_PILLAR=rest` pada image yang sama); default deploy adalah MCP.
 
+Deploy persisten 9 pilar + PostgreSQL: `docker-compose.prod.yml`
+(volume per pilar, healthcheck, restart unless-stopped, bind localhost,
+migrasi init 0001–0015), unit systemd stack non-Docker di
+`deploy/systemd/`, contoh proxy TLS `deploy/proxy/`, cron/timer
+backup+purge. Runbook + checklist go-live: `docs/DEPLOY-PERSISTEN.md`.
+
 ## Lisensi
 
 Proprietary — semua hak dilindungi StrategyG. Penggunaan, penyalinan,

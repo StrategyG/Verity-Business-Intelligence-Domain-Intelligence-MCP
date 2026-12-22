@@ -1,0 +1,10 @@
+[Unit]
+Description=Verity backup PostgreSQL + rotasi retensi
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=verity
+WorkingDirectory=/opt/verity/repo
+EnvironmentFile=/etc/verity/verity.env
+ExecStart=/opt/verity/repo/scripts/backup_postgres.sh

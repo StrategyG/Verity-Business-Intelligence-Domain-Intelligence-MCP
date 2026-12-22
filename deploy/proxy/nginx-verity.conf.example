@@ -1,0 +1,33 @@
+# Contoh Nginx TLS Verity — TIDAK aktif sampai operator memasang domain +
+# sertifikat sendiri. Ganti verity.example.com dan path sertifikat.
+server {
+    listen 443 ssl;
+    server_name verity.example.com;
+    ssl_certificate     /etc/letsencrypt/live/verity.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/verity.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location /marketplace/ {
+        proxy_pass http://127.0.0.1:8000/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # streamable-http/SSE: jangan buffer respons
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+    location /gateway/ {
+        proxy_pass http://127.0.0.1:8030/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+    location / { return 404; }
+}
+server {
+    listen 80;
+    server_name verity.example.com;
+    return 301 https://$host$request_uri;
+}

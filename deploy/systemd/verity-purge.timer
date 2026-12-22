@@ -1,0 +1,9 @@
+[Unit]
+Description=Verity purge dry-run mingguan
+
+[Timer]
+OnCalendar=Mon *-*-* 03:15:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

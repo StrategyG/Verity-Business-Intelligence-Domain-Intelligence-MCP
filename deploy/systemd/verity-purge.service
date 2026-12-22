@@ -1,0 +1,12 @@
+[Unit]
+Description=Verity purge retensi tenant (dry-run default; lihat runbook)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=verity
+WorkingDirectory=/opt/verity/repo
+EnvironmentFile=/etc/verity/verity.env
+# Sengaja dry-run: purge nyata butuh operator menjalankan --confirm PURGE
+# manual sesudah membaca laporan dry-run (kontrol DPA).
+ExecStart=/opt/verity/repo/.venv/bin/python scripts/retention_purge.py --all-tenants
