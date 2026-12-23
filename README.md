@@ -2,6 +2,14 @@
 
 Ekosistem Tri-Pilar **Model Context Protocol (MCP)** deterministik + **Unified Executive Briefing Gateway** berbasis Python 3.11+ & PostgreSQL 16 (`PERMISSIVE` RLS + `WITH CHECK` + `NOBYPASSRLS` + `security_invoker = true`).
 
+Bagian dari payung [StrategyG](https://github.com/StrategyG) — repositori
+terpisah per produk, antara lain
+[RusaAi](https://github.com/StrategyG/RusaAi),
+[Zero-Cost Studio MCP](https://github.com/StrategyG/Zero-Cost-Studio-MCP),
+dan [Reviewers](https://github.com/StrategyG/Reviewers). Lisensi repo ini
+tetap proprietary (lihat `LICENSE`); tautan payung ini tidak mengubah hak
+penggunaan apa pun.
+
 ## Arsitektur Tri-Pilar + Executive Gateway
 
 | Komponen | Paket | Versi | Migrasi SQL | Cakupan Utama |

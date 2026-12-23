@@ -12,8 +12,13 @@ venv/
 # Environment & Secrets (NEVER commit secrets or raw seller PII exports)
 .env
 .env.local
+.env.*
+!.env.example
 *.pem
 *.key
+*credentials*
+*secret*
+*token*
 
 # Raw seller data protection (UU PDP No. 27/2022)
 raw_uploads/
